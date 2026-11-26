@@ -714,6 +714,22 @@ body.unit-dragging .units-grid{touch-action:none;}
   box-shadow:0 0 0 3px rgba(192,138,46,0.15);
 }
 .todo-input-row input::placeholder,.todo-edit-input::placeholder{color:var(--ink-soft);}
+.todo-prio{
+  flex-shrink:0;
+  font-family:'Tajawal',sans-serif;font-size:13px;color:var(--ink);
+  padding:0 12px;min-height:44px;border-radius:22px;
+  border:1px solid var(--glass-border);
+  background:rgba(255,255,255,0.55);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  outline:none;cursor:pointer;
+  transition:border-color .2s, background .2s;
+}
+.todo-prio:focus{border-color:var(--brick);background:rgba(255,255,255,0.88);}
+.todo-pdot{width:10px;height:10px;border-radius:50%;flex-shrink:0;}
+.pd-high{background:var(--red);}
+.pd-mid{background:var(--amber);}
+.pd-normal{background:transparent;border:1.5px solid var(--ink-soft);opacity:.55;}
+.todo-item.done .todo-pdot{opacity:.3;}
 .todo-list{display:flex;flex-direction:column;max-height:340px;overflow:auto;margin-top:4px;}
 .todo-item{
   display:flex;align-items:center;gap:10px;padding:6px 4px;min-height:44px;
@@ -3016,24 +3032,37 @@ function renderDashboard(){
    the table's RLS makes each user see only their own rows
 ========================================================= */
 let TODO_EDITING_ID = null;
+const TODO_PRIOS = {high:'عالية', mid:'متوسطة', normal:'عادية'};
+const TODO_PRIO_RANK = {high:0, mid:1, normal:2};
 function todoCardInnerHTML(){
   const items = [...DB.todos].sort((a,b)=>
-    (a.done?1:0)-(b.done?1:0) || String(a.created_at||'').localeCompare(String(b.created_at||'')));
+    (a.done?1:0)-(b.done?1:0)
+    || (TODO_PRIO_RANK[a.priority||'normal'] ?? 2)-(TODO_PRIO_RANK[b.priority||'normal'] ?? 2)
+    || String(a.created_at||'').localeCompare(String(b.created_at||'')));
   const rem = DB.todos.filter(t=>!t.done).length;
   return `
     <h3 style="margin-top:0;font-size:15px;color:var(--brick-dark);">${icon('check')} المهام الشخصية${rem?`<span class="todo-count">(${rem} متبقية)</span>`:''}</h3>
     <div class="todo-input-row">
       <input id="todoInput" placeholder="اكتب مهمة جديدة…" maxlength="200" onkeydown="if(event.key==='Enter')addTodo()">
+      <select id="todoPrio" class="todo-prio" title="درجة الضرورة">
+        <option value="normal" selected>عادية</option>
+        <option value="mid">متوسطة</option>
+        <option value="high">عالية</option>
+      </select>
       <button class="btn" onclick="addTodo()">${icon('plus')} إضافة</button>
     </div>
     ${items.length? `<div class="todo-list">${items.map(t=> t.id===TODO_EDITING_ID ? `
       <div class="todo-item editing">
         <input id="todoEditInput" class="todo-edit-input" maxlength="200" value="${esc(t.text)}" onkeydown="if(event.key==='Enter')saveEditTodo('${t.id}');else if(event.key==='Escape')cancelEditTodo()">
+        <select id="todoEditPrio" class="todo-prio" title="درجة الضرورة">
+          ${Object.keys(TODO_PRIOS).map(v=>`<option value="${v}"${(t.priority||'normal')===v?' selected':''}>${TODO_PRIOS[v]}</option>`).join('')}
+        </select>
         <button type="button" class="btn sm" onclick="saveEditTodo('${t.id}')">حفظ</button>
         <button type="button" class="btn ghost sm" onclick="cancelEditTodo()">إلغاء</button>
       </div>` : `
       <label class="todo-item${t.done?' done':''}">
         <input type="checkbox" ${t.done?'checked':''} onchange="toggleTodo('${t.id}')">
+        <span class="todo-pdot pd-${t.priority||'normal'}" title="الضرورة: ${TODO_PRIOS[t.priority||'normal']}"></span>
         <span class="todo-text">${esc(t.text)}</span>
         <button type="button" class="todo-edit" title="تعديل المهمة" onclick="event.preventDefault();startEditTodo('${t.id}')">${icon('edit')}</button>
         <button type="button" class="todo-del" title="حذف المهمة" onclick="event.preventDefault();deleteTodo('${t.id}')">${icon('trash')}</button>
@@ -3050,7 +3079,9 @@ async function addTodo(){
   const inp = document.getElementById('todoInput');
   const text = String((inp && inp.value) || '').trim();
   if(!text){ toast('اكتب نص المهمة أولاً'); return; }
-  const row = { id: uid('TD'), text, done: false, created_at: new Date().toISOString() };
+  const prioEl = document.getElementById('todoPrio');
+  const priority = (prioEl && TODO_PRIOS[prioEl.value]) ? prioEl.value : 'normal';
+  const row = { id: uid('TD'), text, done: false, priority, created_at: new Date().toISOString() };
   if(CURRENT_USER_ID) row.user_id = CURRENT_USER_ID;
   DB.todos.push(row);
   if(inp) inp.value = '';
@@ -3104,13 +3135,17 @@ async function saveEditTodo(id){
   if(!t){ TODO_EDITING_ID = null; renderTodoCard(); return; }
   const inp = document.getElementById('todoEditInput');
   const text = String((inp && inp.value) || '').trim();
+  const prioEl = document.getElementById('todoEditPrio');
+  const newPrio = (prioEl && TODO_PRIOS[prioEl.value]) ? prioEl.value : (t.priority||'normal');
   if(!text){ toast('اكتب نص المهمة أولاً'); if(inp && inp.focus) inp.focus(); return; }
-  if(text === t.text){ cancelEditTodo(); return; }
+  if(text === t.text && newPrio === (t.priority||'normal')){ cancelEditTodo(); return; }
   const old = t.text;
+  const oldPrio = t.priority;
   t.text = text;
+  t.priority = newPrio;
   TODO_EDITING_ID = null;
   try{ await saveKey('todos', DB.todos); toast('تم تعديل المهمة'); }
-  catch(e){ t.text = old; }
+  catch(e){ t.text = old; t.priority = oldPrio; }
   renderTodoCard();
 }
 

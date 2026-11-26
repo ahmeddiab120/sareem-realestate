@@ -13,13 +13,20 @@ create table if not exists public.todos (
   user_id    uuid not null default auth.uid(),
   text       text not null,
   done       boolean not null default false,
+  priority   text not null default 'normal' check (priority in ('high','mid','normal')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
 alter table public.todos add column if not exists user_id uuid not null default auth.uid();
 alter table public.todos add column if not exists done boolean not null default false;
+alter table public.todos add column if not exists priority text not null default 'normal';
 alter table public.todos add column if not exists updated_at timestamptz not null default now();
+
+-- the priority check is added separately so tables created before the
+-- column existed get the constraint too, and re-runs can swap it safely
+alter table public.todos drop constraint if exists todos_priority_check;
+alter table public.todos add constraint todos_priority_check check (priority in ('high','mid','normal'));
 
 alter table public.todos enable row level security;
 grant select, insert, update, delete on public.todos to authenticated;
