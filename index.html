@@ -698,7 +698,22 @@ body.unit-dragging .units-grid{touch-action:none;}
 /* personal todo card (dashboard) */
 .todo-count{font-size:12px;font-weight:600;color:var(--ink-soft);margin-inline-start:8px;}
 .todo-input-row{display:flex;gap:8px;margin:10px 0 4px;}
-.todo-input-row input{flex:1;min-width:0;}
+.todo-input-row input,.todo-edit-input{
+  flex:1;min-width:0;
+  font-family:'Tajawal',sans-serif;font-size:14px;color:var(--ink);
+  padding:11px 18px;min-height:44px;
+  border:1px solid var(--glass-border);border-radius:22px;
+  background:rgba(255,255,255,0.55);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  outline:none;
+  transition:border-color .2s, background .2s, box-shadow .2s;
+}
+.todo-input-row input:focus,.todo-edit-input:focus{
+  border-color:var(--brick);
+  background:rgba(255,255,255,0.88);
+  box-shadow:0 0 0 3px rgba(192,138,46,0.15);
+}
+.todo-input-row input::placeholder,.todo-edit-input::placeholder{color:var(--ink-soft);}
 .todo-list{display:flex;flex-direction:column;max-height:340px;overflow:auto;margin-top:4px;}
 .todo-item{
   display:flex;align-items:center;gap:10px;padding:6px 4px;min-height:44px;
@@ -714,7 +729,6 @@ body.unit-dragging .units-grid{touch-action:none;}
   display:flex;align-items:center;justify-content:center;
 }
 .todo-item.editing{cursor:default;gap:8px;}
-.todo-edit-input{flex:1;min-width:0;}
 @media (hover:hover){
   .todo-item:hover{background:rgba(203,182,142,0.12);}
   .todo-del:hover{color:var(--red);background:rgba(168,62,62,0.10);}
