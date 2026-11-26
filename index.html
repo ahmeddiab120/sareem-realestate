@@ -4847,6 +4847,7 @@ async function deletePayment(projectId, cid, payId){
     return;
   }
   toast('تم حذف المستخلص');
+  renderCosting();
   openContractorPayments(projectId, cid);
 }
 
