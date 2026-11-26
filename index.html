@@ -708,14 +708,17 @@ body.unit-dragging .units-grid{touch-action:none;}
 .todo-item input[type=checkbox]{width:20px;height:20px;flex-shrink:0;cursor:pointer;accent-color:var(--green);}
 .todo-text{flex:1;min-width:0;font-size:14px;line-height:1.6;word-break:break-word;}
 .todo-item.done .todo-text{text-decoration:line-through;color:var(--ink-soft);opacity:.75;}
-.todo-del{
+.todo-del,.todo-edit{
   background:none;border:none;color:var(--ink-soft);cursor:pointer;flex-shrink:0;
   padding:8px;min-width:40px;min-height:40px;border-radius:10px;
   display:flex;align-items:center;justify-content:center;
 }
+.todo-item.editing{cursor:default;gap:8px;}
+.todo-edit-input{flex:1;min-width:0;}
 @media (hover:hover){
   .todo-item:hover{background:rgba(203,182,142,0.12);}
   .todo-del:hover{color:var(--red);background:rgba(168,62,62,0.10);}
+  .todo-edit:hover{color:var(--brick-dark);background:rgba(203,182,142,0.30);}
 }
 .todo-actions{margin-top:8px;text-align:end;}
 
@@ -2998,6 +3001,7 @@ function renderDashboard(){
    PERSONAL TODO LIST — every user keeps their own tasks;
    the table's RLS makes each user see only their own rows
 ========================================================= */
+let TODO_EDITING_ID = null;
 function todoCardInnerHTML(){
   const items = [...DB.todos].sort((a,b)=>
     (a.done?1:0)-(b.done?1:0) || String(a.created_at||'').localeCompare(String(b.created_at||'')));
@@ -3008,10 +3012,16 @@ function todoCardInnerHTML(){
       <input id="todoInput" placeholder="اكتب مهمة جديدة…" maxlength="200" onkeydown="if(event.key==='Enter')addTodo()">
       <button class="btn" onclick="addTodo()">${icon('plus')} إضافة</button>
     </div>
-    ${items.length? `<div class="todo-list">${items.map(t=>`
+    ${items.length? `<div class="todo-list">${items.map(t=> t.id===TODO_EDITING_ID ? `
+      <div class="todo-item editing">
+        <input id="todoEditInput" class="todo-edit-input" maxlength="200" value="${esc(t.text)}" onkeydown="if(event.key==='Enter')saveEditTodo('${t.id}');else if(event.key==='Escape')cancelEditTodo()">
+        <button type="button" class="btn sm" onclick="saveEditTodo('${t.id}')">حفظ</button>
+        <button type="button" class="btn ghost sm" onclick="cancelEditTodo()">إلغاء</button>
+      </div>` : `
       <label class="todo-item${t.done?' done':''}">
         <input type="checkbox" ${t.done?'checked':''} onchange="toggleTodo('${t.id}')">
         <span class="todo-text">${esc(t.text)}</span>
+        <button type="button" class="todo-edit" title="تعديل المهمة" onclick="event.preventDefault();startEditTodo('${t.id}')">${icon('edit')}</button>
         <button type="button" class="todo-del" title="حذف المهمة" onclick="event.preventDefault();deleteTodo('${t.id}')">${icon('trash')}</button>
       </label>`).join('')}</div>`
       : `<div class="small-muted" style="margin-top:8px;">لا توجد مهام — اكتب أول مهمة فوق</div>`}
@@ -3057,6 +3067,36 @@ async function clearDoneTodos(){
   DB.todos = prev.filter(t=>!t.done);
   try{ await saveKey('todos', DB.todos); toast(`تم مسح ${doneCount} مهمة مكتملة`); }
   catch(e){ DB.todos = prev; }
+  renderTodoCard();
+}
+
+function startEditTodo(id){
+  const t = DB.todos.find(x=>x.id===id);
+  if(!t) return;
+  TODO_EDITING_ID = id;
+  renderTodoCard();
+  const inp = document.getElementById('todoEditInput');
+  if(inp && inp.focus){
+    inp.focus();
+    if(inp.setSelectionRange){ try{ inp.setSelectionRange(inp.value.length, inp.value.length); }catch(_){} }
+  }
+}
+function cancelEditTodo(){
+  TODO_EDITING_ID = null;
+  renderTodoCard();
+}
+async function saveEditTodo(id){
+  const t = DB.todos.find(x=>x.id===id);
+  if(!t){ TODO_EDITING_ID = null; renderTodoCard(); return; }
+  const inp = document.getElementById('todoEditInput');
+  const text = String((inp && inp.value) || '').trim();
+  if(!text){ toast('اكتب نص المهمة أولاً'); if(inp && inp.focus) inp.focus(); return; }
+  if(text === t.text){ cancelEditTodo(); return; }
+  const old = t.text;
+  t.text = text;
+  TODO_EDITING_ID = null;
+  try{ await saveKey('todos', DB.todos); toast('تم تعديل المهمة'); }
+  catch(e){ t.text = old; }
   renderTodoCard();
 }
 
