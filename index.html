@@ -4017,7 +4017,7 @@ function renderCosting(){
       </div>
       <div class="table-scroll">
       <table>
-        <thead><tr><th>اسم المقاول</th><th>نطاق العمل</th><th>العقد</th><th>المنفذ</th><th>المدفوع</th><th>المتبقي</th><th>محتجز (رصيد)</th><th>مقدمة (متبقي)</th><th>خصومات</th><th></th></tr></thead>
+        <thead><tr><th>اسم المقاول</th><th>نطاق العمل</th><th>العقد</th><th>المنفذ</th><th>المدفوع</th><th>المتبقي</th><th>محتجز (رصيد)</th><th>الدفعة المقدمة (متبقي)</th><th>خصومات</th><th></th></tr></thead>
         <tbody>
           ${contractors.length? contractors.map((c,ci)=>{
             const pos = positions[ci];
@@ -4333,7 +4333,7 @@ function openContractorForm(projectId, rowId){
       <div class="field"><label>القيمة التعاقدية</label><input id="c_value" type="number" step="0.01" min="0" value="${esc(c&&c.contract_value!=null?c.contract_value:'')}" oninput="contractorRemainderPreview()"></div>
       <div class="field"><label>مدفوع افتتاحي (قبل المستخلصات)</label><input id="c_paid" type="number" step="0.01" min="0" value="${esc(c&&c.paid_amount!=null?c.paid_amount:'')}" oninput="contractorRemainderPreview()"></div>
       <div class="field"><label>الدفعة المقدمة</label><input id="c_advance" type="number" step="0.01" min="0" value="${esc(c&&c.advance_amount!=null?c.advance_amount:'')}"></div>
-      <div class="field"><label>نسبة استرداد المقدمة من كل مستخلص %</label><input id="c_advance_pct" type="number" step="0.01" min="0" max="100" value="${esc(c&&c.advance_recovery_pct!=null?c.advance_recovery_pct:'')}"></div>
+      <div class="field"><label>نسبة استرداد الدفعة المقدمة من كل مستخلص %</label><input id="c_advance_pct" type="number" step="0.01" min="0" max="100" value="${esc(c&&c.advance_recovery_pct!=null?c.advance_recovery_pct:'')}"></div>
       <div class="field"><label>نسبة المحتجز %</label><input id="c_retention_pct" type="number" step="0.01" min="0" max="100" value="${esc(c&&c.retention_pct!=null?c.retention_pct:'')}"></div>
       <div class="field full"><div class="modal-sub" id="c_remainder" style="margin:0;"></div></div>
     </div>
@@ -4542,7 +4542,7 @@ function openContractorPayments(projectId, cid){
       <span class="pos-chip">المدفوع <b>${fmt(pos.paid)}</b></span>
       <span class="pos-chip">المتبقي <b>${fmt(pos.rest)}</b></span>
       <span class="pos-chip">رصيد المحتجز <b>${fmt(pos.retentionBal)}</b></span>
-      <span class="pos-chip">مقدمة متبقية <b>${fmt(pos.advanceBal)}</b></span>
+      <span class="pos-chip">الدفعة المقدمة المتبقية <b>${fmt(pos.advanceBal)}</b></span>
       <span class="pos-chip">خصومات يدوية <b>${fmt(pos.manualDeds)}</b></span>
     </div>
     <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
@@ -4550,12 +4550,12 @@ function openContractorPayments(projectId, cid){
     </div>
     <div class="table-scroll">
     <table>
-      <thead><tr><th>التاريخ</th><th>النوع</th><th>البيان</th><th>الإجمالي</th><th>خصم مقدمة</th><th>محتجز</th><th>خصم يدوي</th><th>الصافي</th><th>إنجاز %</th><th></th></tr></thead>
+      <thead><tr><th>التاريخ</th><th>النوع</th><th>البيان</th><th>الإجمالي</th><th>خصم الدفعة المقدمة</th><th>محتجز</th><th>خصم يدوي</th><th>الصافي</th><th>إنجاز %</th><th></th></tr></thead>
       <tbody>
         ${pays.length? pays.map(p=>`<tr>
           <td class="mono">${esc(p.pdate||'')}</td>
           <td>${esc(PAY_KINDS[p.kind]||p.kind)}</td>
-          <td>${p.description? esc(p.description):'—'}${p.skip_retention?' <span class="small-muted">(بدون محتجز)</span>':''}${p.skip_advance?' <span class="small-muted">(بدون استرداد مقدمة)</span>':''}</td>
+          <td>${p.description? esc(p.description):'—'}${p.skip_retention?' <span class="small-muted">(بدون محتجز)</span>':''}${p.skip_advance?' <span class="small-muted">(بدون استرداد الدفعة المقدمة)</span>':''}</td>
           <td class="mono">${fmt(p.gross)}</td>
           <td class="mono">${fmt(p.advance_ded)}</td>
           <td class="mono">${fmt(p.retention_ded)}</td>
@@ -4609,7 +4609,7 @@ function openPaymentForm(projectId, cid){
     <div class="form-grid">
       <div class="field full" style="display:flex;gap:18px;flex-wrap:wrap;">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input id="pay_skip_ret" type="checkbox" style="width:18px;height:18px;" onchange="PAY_DRAFT.skipRetention=this.checked; renderPaySummary('${cid}')"> المستخلص بدون خصم محتجز</label>
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input id="pay_skip_adv" type="checkbox" style="width:18px;height:18px;" onchange="PAY_DRAFT.skipAdvance=this.checked; renderPaySummary('${cid}')"> المستخلص بدون استرداد مقدمة</label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input id="pay_skip_adv" type="checkbox" style="width:18px;height:18px;" onchange="PAY_DRAFT.skipAdvance=this.checked; renderPaySummary('${cid}')"> المستخلص بدون استرداد الدفعة المقدمة</label>
       </div>
       <div class="field"><label>خصم يدوي</label><input id="pay_manual" type="number" step="0.01" min="0" oninput="renderPaySummary('${cid}')"></div>
       <div class="field"><label>سبب الخصم اليدوي*</label><input id="pay_manual_reason" placeholder="مطلوب عند وجود خصم"></div>
@@ -6351,7 +6351,7 @@ function renderReports(){
       <summary>6) تقرير المقاولين — العقود والمستخلصات</summary>
       <div class="card" id="card-contractors">
         <h3 class="fold-title" style="margin-top:0;font-size:15px;color:var(--brick-dark);">6) تقرير المقاولين — العقود والمستخلصات</h3>
-        <div class="small-muted no-print" style="margin-bottom:8px;">القيمة التعاقدية والمنفذ والمدفوع والمتبقي ورصيد المحتجز والمقدمة المتبقية والخصومات لكل مقاول — اعرض كل المشاريع أو اختر مشروعاً محدداً</div>
+        <div class="small-muted no-print" style="margin-bottom:8px;">القيمة التعاقدية والمنفذ والمدفوع والمتبقي ورصيد المحتجز والدفعة المقدمة المتبقية والخصومات لكل مقاول — اعرض كل المشاريع أو اختر مشروعاً محدداً</div>
         <div class="toolbar no-print">
           <select id="contractorsProjFilter" onchange="renderContractorsReport()">
             <option value="">كل المشاريع</option>
@@ -6717,7 +6717,7 @@ function renderContractorsReport(){
     <div class="small-muted" style="margin-bottom:10px;">النطاق: ${onlyId? esc(scopeName) : 'كل المشاريع'} | تاريخ التقرير: ${todayStr()} | عدد المقاولين: ${rows.length}</div>
     <div class="table-scroll">
     <table id="contractorsReportTable">
-      <thead><tr><th>المشروع</th><th>المقاول</th><th>نطاق العمل</th><th>القيمة التعاقدية</th><th>المنفذ</th><th>المدفوع</th><th>المتبقي</th><th>محتجز (رصيد)</th><th>مقدمة (متبقي)</th><th>خصومات يدوية</th><th>نسبة المدفوع</th></tr></thead>
+      <thead><tr><th>المشروع</th><th>المقاول</th><th>نطاق العمل</th><th>القيمة التعاقدية</th><th>المنفذ</th><th>المدفوع</th><th>المتبقي</th><th>محتجز (رصيد)</th><th>الدفعة المقدمة (متبقي)</th><th>خصومات يدوية</th><th>نسبة المدفوع</th></tr></thead>
       <tbody>
         ${rows.length? rows.map(r=>`<tr>
           <td>${esc(r.projectName)}</td>
