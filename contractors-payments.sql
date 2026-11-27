@@ -78,6 +78,14 @@ create table if not exists public.contractor_payments (
   updated_at        timestamptz not null default now()
 );
 
+-- upgrade an existing (v1) table: create-if-not-exists can't add columns, so a
+-- DB that already ran the old script keeps its 17-column shape unless we ALTER.
+alter table public.contractor_payments
+  add column if not exists schedule_id     text,
+  add column if not exists vat_pct         numeric(5,2)  default 0,
+  add column if not exists vat_amount      numeric(14,2) default 0,
+  add column if not exists total_with_vat  numeric(14,2) default 0;
+
 do $$
 begin
   alter table public.contractor_payments drop constraint if exists contractor_payments_kind_check;
