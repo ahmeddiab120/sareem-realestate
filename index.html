@@ -4433,7 +4433,9 @@ function contractorPosition(c){
   return {
     executed, paid,
     rest: (Number(c.contract_value)||0) - paid,
-    retentionBal: retentionHeld - retentionReleased,
+    // the recovered advance is held, not consumed — it goes back to the contractor
+    // on إفراج, so it pools with the retention balance instead of vanishing
+    retentionBal: retentionHeld + advanceRecovered - retentionReleased,
     advanceBal: Math.max(0, (Number(c.advance_amount)||0) - advanceRecovered),
     manualDeds, vatTotal
   };
