@@ -4028,7 +4028,7 @@ function renderCosting(){
       </div>
       <div class="table-scroll">
       <table>
-        <thead><tr><th>اسم المقاول</th><th>نطاق العمل</th><th>العقد</th><th>المنفذ</th><th>المدفوع</th><th>المتبقي</th><th>محتجز (رصيد)</th><th>الدفعة المقدمة (متبقي)</th><th>خصومات</th><th></th></tr></thead>
+        <thead><tr><th>اسم المقاول</th><th>نطاق العمل</th><th>العقد</th><th>المدفوع</th><th>المتبقي</th><th>محتجز (رصيد)</th><th>الدفعة المقدمة (متبقي)</th><th>خصومات</th><th></th></tr></thead>
         <tbody>
           ${contractors.length? contractors.map((c,ci)=>{
             const pos = positions[ci];
@@ -4037,7 +4037,6 @@ function renderCosting(){
             <td>${esc(c.name)}</td>
             <td>${c.scope? esc(c.scope) : '—'}</td>
             <td class="mono">${fmt(c.contract_value)}</td>
-            <td class="mono">${fmt(pos.executed)}</td>
             <td class="mono">${fmt(pos.paid)}</td>
             <td class="mono"${pos.rest===0?' style="color:var(--green);font-weight:700;"':''}>${fmt(pos.rest)}</td>
             <td class="mono">${fmt(pos.retentionBal)}</td>
@@ -4049,7 +4048,7 @@ function renderCosting(){
               <button class="icon-btn" onclick="deleteContractorRow('${project.id}','${c.id}')" title="حذف">${icon('trash')}</button>`:''}
             </td>
           </tr>`;
-          }).join('') : `<tr class="empty-row"><td colspan="10">لا يوجد مقاولون مضافون لهذا المشروع بعد</td></tr>`}
+          }).join('') : `<tr class="empty-row"><td colspan="9">لا يوجد مقاولون مضافون لهذا المشروع بعد</td></tr>`}
         </tbody>
       </table>
       </div>
