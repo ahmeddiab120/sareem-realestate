@@ -4031,8 +4031,6 @@ function renderCosting(){
         <tbody>
           ${contractors.length? contractors.map((c,ci)=>{
             const pos = positions[ci];
-            const itemsCount = contractorItemsOf(c.id).length;
-            const schedCount = contractorScheduleOf(c.id).length;
             const paysCount = contractorPaymentsOf(c.id).length;
             return `<tr>
             <td>${esc(c.name)}</td>
@@ -4045,9 +4043,7 @@ function renderCosting(){
             <td class="mono">${fmt(pos.advanceBal)}</td>
             <td class="mono"${pos.manualDeds?' style="color:var(--brick-dark);"':''}>${pos.manualDeds?fmt(pos.manualDeds):'—'}</td>
             <td style="white-space:nowrap;">
-              ${can('edit_quantities')?`<button class="btn sm ghost" onclick="openContractorSchedule('${project.id}','${c.id}')">الدفعات (${schedCount})</button>
-              <button class="btn sm ghost" onclick="openContractorItems('${project.id}','${c.id}')">البنود (${itemsCount})</button>
-              <button class="btn sm ghost" onclick="openContractorPayments('${project.id}','${c.id}')">المستخلصات (${paysCount})</button>
+              ${can('edit_quantities')?`<button class="btn sm ghost" onclick="openContractorPayments('${project.id}','${c.id}')">المستخلصات (${paysCount})</button>
               <button class="icon-btn" onclick="openContractorForm('${project.id}','${c.id}')" title="تعديل">${icon('edit')}</button>
               <button class="icon-btn" onclick="deleteContractorRow('${project.id}','${c.id}')" title="حذف">${icon('trash')}</button>`:''}
             </td>
@@ -4714,6 +4710,7 @@ function openContractorPayments(projectId, cid){
           <td class="mono">${p.completion_pct!=null?fmt(p.completion_pct)+'%':'—'}</td>
           <td style="white-space:nowrap;">
             <button class="icon-btn" onclick="openPaymentDetails('${p.id}')" title="التفاصيل">${icon('eye')}</button>
+            <button class="icon-btn" onclick="printPayment('${p.id}')" title="طباعة / تصدير PDF">${icon('print')}</button>
             <button class="icon-btn" onclick="deletePayment('${projectId}','${cid}','${p.id}')" title="حذف">${icon('trash')}</button>
           </td>
         </tr>`).join('') : `<tr class="empty-row"><td colspan="12">لا توجد مستخلصات بعد</td></tr>`}
@@ -5071,9 +5068,101 @@ function openPaymentDetails(payId){
       `:`<div class="row total"><span>الصافي</span><b class="mono">${fmt(p.net)}</b></div>`}
     </div>
     <div class="modal-actions">
+      <button class="btn ghost" onclick="printPayment('${payId}')">${icon('print')} طباعة</button>
       <button class="btn ghost" onclick="closeModal()">إغلاق</button>
     </div>
   `, true);
+}
+function printPayment(payId){
+  const p = DB.contractor_payments.find(x=>x.id===payId);
+  if(!p) return;
+  const con = DB.project_contractors.find(c=>c.id===p.contractor_id);
+  const proj = DB.projects.find(pr=>pr.id===p.project_id);
+  const rows = (DB.payment_qty_rows||[]).filter(r=>r.payment_id===payId);
+  const sched = p.schedule_id ? (DB.contractor_payment_schedule||[]).find(s=>s.id===p.schedule_id) : null;
+  const logoSrc = (document.getElementById('companyLogo')||{}).src || '';
+  const isWork = (p.kind==='installment'||p.kind==='qty');
+  const N = v => Number(v)||0;
+
+  let body = '';
+  if(p.kind==='qty' && rows.length){
+    body = `
+      <div style="font-weight:800;margin:4px 0 8px;">بنود الأعمال المنفذة</div>
+      <div class="table-scroll">
+      <table class="po-doc-table">
+        <thead><tr><th>م</th><th>البند</th><th>الوحدة</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead>
+        <tbody>
+          ${rows.map((r,i)=>{
+            const it = DB.contractor_items.find(x=>x.id===r.item_id);
+            return `<tr><td>${i+1}</td><td>${it?esc(it.name):'—'}</td><td>${esc(it&&it.unit?it.unit:'م²')}</td>
+              <td>${fmt(r.qty)}</td><td>${fmt(r.unit_price)}</td><td>${fmt(r.line_total)}</td></tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+      </div>`;
+  } else if(p.kind==='installment'){
+    body = `
+      <div style="font-weight:800;margin:4px 0 8px;">تفاصيل الدفعة التعاقدية</div>
+      <div class="po-doc-meta" style="margin:0 0 12px;">
+        <div><b>الدفعة:</b> ${sched?esc(sched.description):'—'}</div>
+        ${sched&&sched.pct?`<div><b>نسبتها من العقد:</b> ${fmt(sched.pct)}%</div>`:''}
+        ${sched&&sched.pay_condition?`<div><b>شرط الصرف:</b> ${esc(sched.pay_condition)}</div>`:''}
+      </div>`;
+  } else {
+    body = `<div style="font-weight:800;margin:4px 0 12px;">${esc(PAY_KINDS[p.kind]||p.kind)}</div>`;
+  }
+  if(p.description) body += `<div style="margin:0 0 12px;"><b>البيان:</b> ${esc(p.description)}</div>`;
+
+  const tot = [];
+  if(isWork){
+    tot.push(`<div class="row"><span>${p.kind==='qty'?'قيمة الأعمال المنفذة':'إجمالي المستحق'}</span><span class="mono">${fmt(p.gross)} ر.س</span></div>`);
+    if(N(p.advance_ded)) tot.push(`<div class="row"><span>استرداد الدفعة المقدمة</span><span class="mono">${fmt(-N(p.advance_ded))} ر.س</span></div>`);
+    if(N(p.retention_ded)) tot.push(`<div class="row"><span>محتجز ضمان التنفيذ</span><span class="mono">${fmt(-N(p.retention_ded))} ر.س</span></div>`);
+    if(N(p.manual_ded)) tot.push(`<div class="row"><span>خصم يدوي${p.manual_ded_reason?' — '+esc(p.manual_ded_reason):''}</span><span class="mono">${fmt(-N(p.manual_ded))} ر.س</span></div>`);
+    tot.push(`<div class="row grand"><span>صافي المستحق</span><span class="mono">${fmt(p.net)} ر.س</span></div>`);
+    if(N(p.vat_amount)){
+      tot.push(`<div class="row"><span>ضريبة القيمة المضافة (${fmt(p.vat_pct)}%)</span><span class="mono">${fmt(p.vat_amount)} ر.س</span></div>`);
+      tot.push(`<div class="row grand"><span>الإجمالي شامل الضريبة</span><span class="mono">${fmt(p.total_with_vat)} ر.س</span></div>`);
+    }
+  } else {
+    tot.push(`<div class="row grand"><span>المبلغ المصروف</span><span class="mono">${fmt(p.net)} ر.س</span></div>`);
+  }
+
+  document.getElementById('printArea').innerHTML = `
+    <div class="po-doc">
+      <div class="po-doc-head">
+        <div style="display:flex;align-items:center;gap:12px;">
+          ${logoSrc?`<img src="${logoSrc}" alt="شعار الشركة" style="height:58px;width:auto;border-radius:8px;object-fit:cover;">`:''}
+          <div>
+            <div class="po-doc-company">شركة صريم العقارية</div>
+            <div class="small-muted">Sareem Real Estate Company</div>
+          </div>
+        </div>
+        <div class="po-doc-title">
+          <div>${esc(PAY_KINDS[p.kind]||p.kind)}</div>
+          <div class="mono" style="font-size:13px;">${esc(p.pdate||'')}</div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="po-doc-meta">
+        <div><b>المشروع:</b> ${proj?esc(proj.name):'—'}</div>
+        <div><b>المقاول:</b> ${con?esc(con.name):'—'}</div>
+        <div><b>نطاق العمل:</b> ${con&&con.scope?esc(con.scope):'—'}</div>
+        <div><b>قيمة العقد:</b> ${con?fmt(con.contract_value)+' ر.س':'—'}</div>
+        <div><b>تاريخ المستخلص:</b> ${esc(p.pdate||'—')}</div>
+        ${p.completion_pct!=null?`<div><b>نسبة الإنجاز:</b> ${fmt(p.completion_pct)}%</div>`:''}
+      </div>
+      ${body}
+      <div class="po-doc-totals">${tot.join('')}</div>
+      <div class="po-doc-sign">
+        <div><div class="sign-line"></div><div>توقيع المقاول</div></div>
+        <div><div class="sign-line"></div><div>إعداد مهندس الموقع</div></div>
+        <div><div class="sign-line"></div><div>اعتماد الإدارة</div></div>
+      </div>
+    </div>
+  `;
+  enterPrintMode('printing-doc');
+  window.print();
 }
 async function deletePayment(projectId, cid, payId){
   if(denyIf('edit_quantities')) return;
