@@ -4565,8 +4565,10 @@ function openContractorSchedule(projectId, cid){
   const c = DB.project_contractors.find(x=>x.id===cid && x.project_id===projectId);
   if(!c) return;
   const rows = contractorScheduleOf(cid);
+  const vatPct = Number(c.vat_pct)||0;
   const totalPct = rows.reduce((s,r)=>s+(Number(r.pct)||0),0);
   const totalAmt = rows.reduce((s,r)=>s+(Number(r.amount)||0),0);
+  const totalVat = r2(totalAmt*vatPct/100);
   openModal(`
     <h3>جدول الدفعات التعاقدية — ${esc(c.name)}</h3>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;">
@@ -4574,23 +4576,26 @@ function openContractorSchedule(projectId, cid){
       <button class="btn sm" onclick="openScheduleRowForm('${projectId}','${cid}')">+ إضافة دفعة</button>
     </div>
     <div class="table-scroll"><table>
-      <thead><tr><th>#</th><th>وصف الدفعة</th><th>شرط الاستحقاق</th><th>نسبة %</th><th>القيمة</th><th>الحالة</th><th></th></tr></thead>
+      <thead><tr><th>#</th><th>وصف الدفعة</th><th>شرط الاستحقاق</th><th>نسبة %</th><th>القيمة</th><th>الضريبة (${fmt(vatPct)}%)</th><th>شامل الضريبة</th><th>الحالة</th><th></th></tr></thead>
       <tbody>
         ${rows.length? rows.map((s,i)=>{
           const paid = scheduleIsPaid(s.id);
+          const amt = Number(s.amount)||0, vat = r2(amt*vatPct/100);
           return `<tr>
           <td class="mono">${i+1}</td>
           <td>${esc(s.description)}</td>
           <td>${s.pay_condition?esc(s.pay_condition):'—'}</td>
           <td class="mono">${fmt(s.pct)}</td>
-          <td class="mono">${fmt(s.amount)}</td>
+          <td class="mono">${fmt(amt)}</td>
+          <td class="mono">${fmt(vat)}</td>
+          <td class="mono">${fmt(r2(amt+vat))}</td>
           <td>${paid?'<span style="color:var(--green);font-weight:700;">مصروفة</span>':'<span style="color:var(--amber);font-weight:700;">مستحقة</span>'}</td>
           <td style="white-space:nowrap;">
             <button class="icon-btn" onclick="openScheduleRowForm('${projectId}','${cid}','${s.id}')" title="تعديل">${icon('edit')}</button>
             <button class="icon-btn" onclick="deleteScheduleRow('${projectId}','${cid}','${s.id}')" title="حذف">${icon('trash')}</button>
           </td></tr>`;
-        }).join('') : `<tr class="empty-row"><td colspan="7">لا توجد دفعات — أضف أول دفعة</td></tr>`}
-        ${rows.length?`<tr style="font-weight:800;background:rgba(234,223,196,0.35);"><td colspan="3">الإجمالي</td><td class="mono">${fmt(totalPct)}</td><td class="mono">${fmt(totalAmt)}</td><td colspan="2"></td></tr>`:''}
+        }).join('') : `<tr class="empty-row"><td colspan="9">لا توجد دفعات — أضف أول دفعة</td></tr>`}
+        ${rows.length?`<tr style="font-weight:800;background:rgba(234,223,196,0.35);"><td colspan="3">الإجمالي</td><td class="mono">${fmt(totalPct)}</td><td class="mono">${fmt(totalAmt)}</td><td class="mono">${fmt(totalVat)}</td><td class="mono">${fmt(r2(totalAmt+totalVat))}</td><td colspan="2"></td></tr>`:''}
       </tbody>
     </table></div>
     <div class="modal-actions">
@@ -4609,9 +4614,9 @@ function openScheduleRowForm(projectId, cid, sid){
       <div class="field full"><label>وصف الدفعة*</label><input id="ps_desc" value="${esc(s?s.description:'')}" placeholder="مثال: أعمدة وسقف الدور الأول"></div>
       <div class="field full"><label>شرط الاستحقاق</label><input id="ps_cond" value="${esc(s?s.pay_condition||'':'')}" placeholder="مثال: بعد انتهاء أعمال الدور الأول"></div>
       <div class="field"><label>نسبة من العقد %</label><input id="ps_pct" type="number" step="0.0001" min="0" max="100" value="${esc(s&&s.pct!=null?s.pct:'')}" oninput="scheduleAmountFromPct('${cid}')"></div>
-      <div class="field"><label>قيمة الدفعة</label><input id="ps_amt" type="number" step="0.01" min="0" value="${esc(s&&s.amount!=null?s.amount:'')}"></div>
+      <div class="field"><label>قيمة الدفعة</label><input id="ps_amt" type="number" step="0.01" min="0" value="${esc(s&&s.amount!=null?s.amount:'')}" oninput="schedulePctFromAmount('${cid}')"></div>
     </div>
-    <div class="small-muted" style="margin:2px 0 6px;">اكتب النسبة لتُحسب القيمة تلقائياً من القيمة التعاقدية (${fmt(c?c.contract_value:0)})، أو عدّل القيمة يدوياً.</div>
+    <div class="small-muted" style="margin:2px 0 6px;">اكتب النسبة تُحسب القيمة، أو اكتب القيمة تُحسب النسبة — كلاهما من القيمة التعاقدية (${fmt(c?c.contract_value:0)}).</div>
     <div class="modal-actions">
       <button class="btn" onclick="saveScheduleRow('${projectId}','${cid}','${s?s.id:''}')">${s?'حفظ التعديلات':'إضافة الدفعة'}</button>
       <button class="btn ghost" onclick="openContractorSchedule('${projectId}','${cid}')">رجوع</button>
@@ -4623,6 +4628,13 @@ function scheduleAmountFromPct(cid){
   const pct = Number(document.getElementById('ps_pct').value)||0;
   const amtEl = document.getElementById('ps_amt');
   if(amtEl && c) amtEl.value = r2((Number(c.contract_value)||0)*pct/100) || '';
+}
+function schedulePctFromAmount(cid){
+  const c = DB.project_contractors.find(x=>x.id===cid);
+  const cv = Number(c&&c.contract_value)||0;
+  const amt = Number(document.getElementById('ps_amt').value)||0;
+  const pctEl = document.getElementById('ps_pct');
+  if(pctEl) pctEl.value = cv>0 ? (Math.round(amt/cv*100*10000)/10000) : '';
 }
 async function saveScheduleRow(projectId, cid, sid){
   if(denyIf('edit_quantities')) return;
@@ -5089,20 +5101,24 @@ function printPayment(payId){
 
   // ---- جدول الدفعات التعاقدية الكامل (الدفعة الحالية مميّزة) ----
   const allSched = con ? contractorScheduleOf(con.id) : [];
+  const schedVatPct = con ? N(con.vat_pct) : 0;
   const schedTotal = allSched.reduce((s,x)=>s+N(x.amount),0);
   const schedPaid  = allSched.filter(x=>scheduleIsPaid(x.id)).reduce((s,x)=>s+N(x.amount),0);
+  const schedVat   = r2(schedTotal*schedVatPct/100);
   const schedTbl = allSched.length ? `
       <div class="po-doc-sec">جدول الدفعات التعاقدية</div>
       <div class="table-scroll">
       <table class="po-doc-table">
-        <thead><tr><th>م</th><th>البيان</th><th>شرط الصرف</th><th>النسبة</th><th>المبلغ</th><th>الحالة</th></tr></thead>
+        <thead><tr><th>م</th><th>البيان</th><th>شرط الصرف</th><th>النسبة</th><th>المبلغ</th><th>الضريبة (${fmt(schedVatPct)}%)</th><th>شامل الضريبة</th><th>الحالة</th></tr></thead>
         <tbody>
           ${allSched.map((s,i)=>{
             const cur = (p.schedule_id===s.id);
             const paid = scheduleIsPaid(s.id);
+            const amt = N(s.amount), vat = r2(amt*schedVatPct/100);
             return `<tr${cur?' style="background:#EADFC4;font-weight:700;"':''}>
               <td>${i+1}</td><td>${esc(s.description)}</td><td>${s.pay_condition?esc(s.pay_condition):'—'}</td>
-              <td class="mono">${N(s.pct)?fmt(s.pct)+'%':'—'}</td><td class="mono">${fmt(s.amount)}</td>
+              <td class="mono">${N(s.pct)?fmt(s.pct)+'%':'—'}</td><td class="mono">${fmt(amt)}</td>
+              <td class="mono">${fmt(vat)}</td><td class="mono">${fmt(r2(amt+vat))}</td>
               <td>${cur?'◀ هذه الدفعة':(paid?'مصروفة':'مستحقة')}</td></tr>`;
           }).join('')}
         </tbody>
@@ -5110,6 +5126,8 @@ function printPayment(payId){
       </div>
       <div class="po-doc-totals">
         <div class="row"><span>إجمالي جدول الدفعات</span><span class="mono">${fmt(schedTotal)} ر.س</span></div>
+        <div class="row"><span>ضريبة القيمة المضافة (${fmt(schedVatPct)}%)</span><span class="mono">${fmt(schedVat)} ر.س</span></div>
+        <div class="row grand"><span>الإجمالي شامل الضريبة</span><span class="mono">${fmt(r2(schedTotal+schedVat))} ر.س</span></div>
         <div class="row"><span>المصروف منها</span><span class="mono">${fmt(schedPaid)} ر.س</span></div>
         <div class="row grand"><span>المتبقي من الجدول</span><span class="mono">${fmt(schedTotal-schedPaid)} ر.س</span></div>
       </div>` : '';
