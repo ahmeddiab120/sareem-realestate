@@ -5190,12 +5190,6 @@ function printPayment(payId){
         ${mr('اسم المشروع', proj?esc(proj.name):'—')}
         ${mr('كود المشروع', proj&&proj.code?esc(proj.code):'')}
         ${mr('الموقع', proj&&proj.location?esc(proj.location):'')}
-        ${mr('نوع المشروع', proj&&proj.type?esc(proj.type):'')}
-        ${mr('مساحة الأرض', proj&&proj.land_area!=null?fmt(proj.land_area)+' م²':'')}
-        ${mr('مساحة البناء', proj&&proj.built_area!=null?fmt(proj.built_area)+' م²':'')}
-        ${mr('عدد الأدوار', proj&&proj.floors!=null?fmt(proj.floors):'')}
-        ${mr('عدد الوحدات', proj&&proj.units!=null?fmt(proj.units):'')}
-        ${mr('الحالة', proj&&proj.status?esc(proj.status):'')}
       </div>
 
       <div class="po-doc-sec">بيانات المقاول</div>
