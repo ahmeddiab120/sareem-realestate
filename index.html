@@ -4708,7 +4708,6 @@ function openContractorPayments(projectId, cid){
     <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
       ${can('edit_quantities')?`
         <button class="btn sm" onclick="openPaymentForm('${projectId}','${cid}')">+ مستخلص جديد</button>
-        <button class="btn sm secondary" onclick="payAdvance('${projectId}','${cid}')">صرف الدفعة المقدمة</button>
         <button class="btn sm secondary" onclick="openReleaseForm('${projectId}','${cid}')">إفراج محتجز</button>
         <button class="btn sm ghost" onclick="openContractorSchedule('${projectId}','${cid}')">جدول الدفعات</button>
         <button class="btn sm ghost" onclick="openContractorItems('${projectId}','${cid}')">البنود</button>
@@ -4979,36 +4978,6 @@ async function savePayment(projectId, cid){
   closeModal();
   toast('تم حفظ المستخلص');
   renderCosting();
-}
-async function payAdvance(projectId, cid){
-  if(denyIf('edit_quantities')) return;
-  const c = DB.project_contractors.find(x=>x.id===cid && x.project_id===projectId);
-  if(!c) return;
-  const amt = r2(Number(c.advance_amount)||0);
-  if(amt<=0){ toast('لا توجد دفعة مقدمة في شروط العقد — أضفها من تعديل المقاول'); return; }
-  const disbursed = contractorPaymentsOf(cid).filter(p=>p.kind==='advance').reduce((s,p)=>s+(Number(p.net)||0),0);
-  if(disbursed >= amt - 1e-9){ toast('تم صرف الدفعة المقدمة بالكامل من قبل'); return; }
-  const due = r2(amt - disbursed);
-  if(!(await askConfirm(`صرف الدفعة المقدمة وقدرها <b>${fmt(due)}</b>؟ تُسجَّل كمدفوع بدون خصومات وبدون ضريبة.`, 'صرف الدفعة المقدمة', 'نعم، اصرف'))) return;
-  const pay = {
-    id: uid('MX'), contractor_id: cid, project_id: projectId, kind:'advance', schedule_id: null,
-    pdate: todayStr(), description:'صرف الدفعة المقدمة',
-    gross: due, advance_ded:0, retention_ded:0, manual_ded:0, manual_ded_reason:'',
-    net: due, vat_pct:0, vat_amount:0, total_with_vat: due,
-    skip_retention:false, skip_advance:false, completion_pct:null
-  };
-  DB.contractor_payments.push(pay);
-  try{
-    await saveKey('contractor_payments', DB.contractor_payments);
-  }catch(err){
-    if(DB.contractor_payments[DB.contractor_payments.length-1]===pay) DB.contractor_payments.pop();
-    if(!err || !err.conflict) toast('تعذر الحفظ');
-    renderCosting();
-    return;
-  }
-  toast('تم صرف الدفعة المقدمة');
-  renderCosting();
-  openContractorPayments(projectId, cid);
 }
 function openReleaseForm(projectId, cid){
   if(denyIf('edit_quantities')) return;
