@@ -5144,6 +5144,18 @@ function printPayment(payId){
     tot.push(`<div class="row grand"><span>المبلغ المصروف</span><span class="mono">${fmt(p.net)} ر.س</span></div>`);
   }
 
+  // قسم التفاصيل يُخفى لما يكون مكرر حرفياً مع صف الجدول المميّز
+  // (مستخلص دفعة مربوط بالجدول ومن غير خصومات)؛ ويظهر لما يضيف معلومة.
+  const hasDed = (N(p.advance_ded)+N(p.retention_ded)+N(p.manual_ded))>0;
+  const showTot = !(isWork && p.schedule_id && !hasDed);
+  const detailMeta = p.completion_pct!=null ? `<div><b>نسبة الإنجاز:</b> ${fmt(p.completion_pct)}%</div>` : '';
+  const detailSec = (detailMeta || body || showTot) ? `
+      <div class="po-doc-sec">تفاصيل المستخلص</div>
+      ${detailMeta?`<div class="po-doc-meta" style="margin:0 0 8px;">${detailMeta}</div>`:''}
+      ${body}
+      ${showTot?`<div class="po-doc-totals">${tot.join('')}</div>`:''}
+  ` : '';
+
   document.getElementById('printArea').innerHTML = `
     <div class="po-doc">
       <div class="po-doc-head">
@@ -5181,14 +5193,7 @@ function printPayment(payId){
 
       ${schedTbl}
 
-      <div class="po-doc-sec">تفاصيل المستخلص</div>
-      <div class="po-doc-meta" style="margin:0 0 8px;">
-        <div><b>النوع:</b> ${esc(PAY_KINDS[p.kind]||p.kind)}</div>
-        <div><b>التاريخ:</b> ${esc(p.pdate||'—')}</div>
-        ${p.completion_pct!=null?`<div><b>نسبة الإنجاز:</b> ${fmt(p.completion_pct)}%</div>`:''}
-      </div>
-      ${body}
-      <div class="po-doc-totals">${tot.join('')}</div>
+      ${detailSec}
 
       <div class="po-doc-sign">
         <div><div class="sign-line"></div><div>توقيع المقاول</div></div>
