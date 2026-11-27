@@ -4421,6 +4421,14 @@ function scheduleIsPaid(sid){ return (DB.contractor_payments||[]).some(p=>p.sche
 // full money position of one contractor. paid = Σ net of every kind (no opening
 // balance any more); executed = work مستخلصات only (advance and release are cash
 // events, not executed work).
+function paymentVat(p){
+  const isWork = (p.kind==='installment'||p.kind==='qty');
+  const c = DB.project_contractors.find(x=>x.id===p.contractor_id);
+  const pct = isWork ? (Number(c&&c.vat_pct)||0) : 0;
+  const net = Number(p.net)||0;
+  const amt = r2(net*pct/100);
+  return {pct, amt, total: r2(net+amt)};
+}
 function contractorPosition(c){
   const pays = contractorPaymentsOf(c.id);
   const executed = pays.filter(p=>p.kind==='installment'||p.kind==='qty').reduce((s,p)=>s+(Number(p.gross)||0),0);
@@ -4429,7 +4437,7 @@ function contractorPosition(c){
   const retentionReleased = pays.filter(p=>p.kind==='release').reduce((s,p)=>s+(Number(p.gross)||0),0);
   const advanceRecovered = pays.reduce((s,p)=>s+(Number(p.advance_ded)||0),0);
   const manualDeds = pays.reduce((s,p)=>s+(Number(p.manual_ded)||0),0);
-  const vatTotal = pays.reduce((s,p)=>s+(Number(p.vat_amount)||0),0);
+  const vatTotal = pays.reduce((s,p)=>s+paymentVat(p).amt,0);
   return {
     executed, paid,
     rest: (Number(c.contract_value)||0) - paid,
@@ -4711,7 +4719,7 @@ function openContractorPayments(projectId, cid){
     <table>
       <thead><tr><th>التاريخ</th><th>النوع</th><th>البيان</th><th>الإجمالي</th><th>خصم الدفعة المقدمة</th><th>محتجز</th><th>خصم يدوي</th><th>الصافي</th><th>الضريبة</th><th>شامل الضريبة</th><th>إنجاز %</th><th></th></tr></thead>
       <tbody>
-        ${pays.length? pays.map(p=>`<tr>
+        ${pays.length? pays.map(p=>{ const pv = paymentVat(p); return `<tr>
           <td class="mono">${esc(p.pdate||'')}</td>
           <td>${esc(PAY_KINDS[p.kind]||p.kind)}</td>
           <td>${p.description? esc(p.description):'—'}${p.skip_retention?' <span class="small-muted">(بدون محتجز)</span>':''}${p.skip_advance?' <span class="small-muted">(بدون استرداد الدفعة المقدمة)</span>':''}</td>
@@ -4720,15 +4728,15 @@ function openContractorPayments(projectId, cid){
           <td class="mono">${fmt(p.retention_ded)}</td>
           <td class="mono">${Number(p.manual_ded)?fmt(p.manual_ded):'—'}</td>
           <td class="mono" style="font-weight:700;">${fmt(p.net)}</td>
-          <td class="mono">${Number(p.vat_amount)?fmt(p.vat_amount):'—'}</td>
-          <td class="mono">${Number(p.total_with_vat)?fmt(p.total_with_vat):fmt(p.net)}</td>
+          <td class="mono">${pv.amt?fmt(pv.amt):'—'}</td>
+          <td class="mono">${fmt(pv.total)}</td>
           <td class="mono">${p.completion_pct!=null?fmt(p.completion_pct)+'%':'—'}</td>
           <td style="white-space:nowrap;">
             <button class="icon-btn" onclick="openPaymentDetails('${p.id}')" title="التفاصيل">${icon('eye')}</button>
             <button class="icon-btn" onclick="printPayment('${p.id}')" title="طباعة / تصدير PDF">${icon('print')}</button>
             <button class="icon-btn" onclick="deletePayment('${projectId}','${cid}','${p.id}')" title="حذف">${icon('trash')}</button>
           </td>
-        </tr>`).join('') : `<tr class="empty-row"><td colspan="12">لا توجد مستخلصات بعد</td></tr>`}
+        </tr>`; }).join('') : `<tr class="empty-row"><td colspan="12">لا توجد مستخلصات بعد</td></tr>`}
       </tbody>
     </table>
     </div>
@@ -5078,8 +5086,8 @@ function openPaymentDetails(payId){
         <div class="row"><span>المحتجز</span><b class="mono">${fmt(-(Number(p.retention_ded)||0))}</b></div>
         ${Number(p.manual_ded)?`<div class="row"><span>خصم يدوي${p.manual_ded_reason?' — '+esc(p.manual_ded_reason):''}</span><b class="mono">${fmt(-(Number(p.manual_ded)||0))}</b></div>`:''}
         <div class="row total"><span>صافي المستحق</span><b class="mono">${fmt(p.net)}</b></div>
-        ${Number(p.vat_amount)?`<div class="row vat"><span>ضريبة القيمة المضافة (${fmt(p.vat_pct)}%)</span><b class="mono">${fmt(p.vat_amount)}</b></div>
-        <div class="row total"><span>الإجمالي شامل الضريبة</span><b class="mono">${fmt(p.total_with_vat)}</b></div>`:''}
+        ${paymentVat(p).amt?`<div class="row vat"><span>ضريبة القيمة المضافة (${fmt(paymentVat(p).pct)}%)</span><b class="mono">${fmt(paymentVat(p).amt)}</b></div>
+        <div class="row total"><span>الإجمالي شامل الضريبة</span><b class="mono">${fmt(paymentVat(p).total)}</b></div>`:''}
       `:`<div class="row total"><span>الصافي</span><b class="mono">${fmt(p.net)}</b></div>`}
     </div>
     <div class="modal-actions">
@@ -5160,9 +5168,9 @@ function printPayment(payId){
     if(N(p.retention_ded)) tot.push(`<div class="row"><span>محتجز ضمان التنفيذ</span><span class="mono">${fmt(-N(p.retention_ded))} ر.س</span></div>`);
     if(N(p.manual_ded)) tot.push(`<div class="row"><span>خصم يدوي${p.manual_ded_reason?' — '+esc(p.manual_ded_reason):''}</span><span class="mono">${fmt(-N(p.manual_ded))} ر.س</span></div>`);
     tot.push(`<div class="row grand"><span>صافي المستحق</span><span class="mono">${fmt(p.net)} ر.س</span></div>`);
-    if(N(p.vat_amount)){
-      tot.push(`<div class="row"><span>ضريبة القيمة المضافة (${fmt(p.vat_pct)}%)</span><span class="mono">${fmt(p.vat_amount)} ر.س</span></div>`);
-      tot.push(`<div class="row grand"><span>الإجمالي شامل الضريبة</span><span class="mono">${fmt(p.total_with_vat)} ر.س</span></div>`);
+    if(paymentVat(p).amt){
+      tot.push(`<div class="row"><span>ضريبة القيمة المضافة (${fmt(paymentVat(p).pct)}%)</span><span class="mono">${fmt(paymentVat(p).amt)} ر.س</span></div>`);
+      tot.push(`<div class="row grand"><span>الإجمالي شامل الضريبة</span><span class="mono">${fmt(paymentVat(p).total)} ر.س</span></div>`);
     }
   } else {
     tot.push(`<div class="row grand"><span>المبلغ المصروف</span><span class="mono">${fmt(p.net)} ر.س</span></div>`);
