@@ -912,6 +912,7 @@ select#activeProjectSelect option{background:#33291F;color:#F3ECDD;text-align:ce
 .po-doc-company{font-family:'Cairo',sans-serif;font-weight:800;font-size:18px;color:#8F3D22;}
 .po-doc-title{text-align:left;font-family:'Cairo',sans-serif;font-weight:800;font-size:16px;}
 .po-doc-meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 20px;font-size:13px;margin:14px 0 18px;}
+.po-doc-sec{font-family:'Cairo',sans-serif;font-weight:800;font-size:14.5px;color:#8F3D22;margin:18px 0 8px;padding-bottom:5px;border-bottom:2px solid #EADFC4;}
 .po-doc-table{width:100%;border-collapse:collapse;margin-bottom:16px;}
 .po-doc-table th, .po-doc-table td{border:1px solid #999;padding:7px 8px;font-size:12.5px;text-align:right;}
 .po-doc-table thead th{background:#EADFC4;}
@@ -5079,11 +5080,39 @@ function printPayment(payId){
   const con = DB.project_contractors.find(c=>c.id===p.contractor_id);
   const proj = DB.projects.find(pr=>pr.id===p.project_id);
   const rows = (DB.payment_qty_rows||[]).filter(r=>r.payment_id===payId);
-  const sched = p.schedule_id ? (DB.contractor_payment_schedule||[]).find(s=>s.id===p.schedule_id) : null;
   const logoSrc = (document.getElementById('companyLogo')||{}).src || '';
   const isWork = (p.kind==='installment'||p.kind==='qty');
   const N = v => Number(v)||0;
+  const mr = (label, val) => (val===null||val===undefined||val==='') ? '' : `<div><b>${label}:</b> ${val}</div>`;
 
+  // ---- جدول الدفعات التعاقدية الكامل (الدفعة الحالية مميّزة) ----
+  const allSched = con ? contractorScheduleOf(con.id) : [];
+  const schedTotal = allSched.reduce((s,x)=>s+N(x.amount),0);
+  const schedPaid  = allSched.filter(x=>scheduleIsPaid(x.id)).reduce((s,x)=>s+N(x.amount),0);
+  const schedTbl = allSched.length ? `
+      <div class="po-doc-sec">جدول الدفعات التعاقدية</div>
+      <div class="table-scroll">
+      <table class="po-doc-table">
+        <thead><tr><th>م</th><th>البيان</th><th>شرط الصرف</th><th>النسبة</th><th>المبلغ</th><th>الحالة</th></tr></thead>
+        <tbody>
+          ${allSched.map((s,i)=>{
+            const cur = (p.schedule_id===s.id);
+            const paid = scheduleIsPaid(s.id);
+            return `<tr${cur?' style="background:#EADFC4;font-weight:700;"':''}>
+              <td>${i+1}</td><td>${esc(s.description)}</td><td>${s.pay_condition?esc(s.pay_condition):'—'}</td>
+              <td class="mono">${N(s.pct)?fmt(s.pct)+'%':'—'}</td><td class="mono">${fmt(s.amount)}</td>
+              <td>${cur?'◀ هذه الدفعة':(paid?'مصروفة':'مستحقة')}</td></tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+      </div>
+      <div class="po-doc-totals">
+        <div class="row"><span>إجمالي جدول الدفعات</span><span class="mono">${fmt(schedTotal)} ر.س</span></div>
+        <div class="row"><span>المصروف منها</span><span class="mono">${fmt(schedPaid)} ر.س</span></div>
+        <div class="row grand"><span>المتبقي من الجدول</span><span class="mono">${fmt(schedTotal-schedPaid)} ر.س</span></div>
+      </div>` : '';
+
+  // ---- جسم المستخلص الحالي ----
   let body = '';
   if(p.kind==='qty' && rows.length){
     body = `
@@ -5100,19 +5129,10 @@ function printPayment(payId){
         </tbody>
       </table>
       </div>`;
-  } else if(p.kind==='installment'){
-    body = `
-      <div style="font-weight:800;margin:4px 0 8px;">تفاصيل الدفعة التعاقدية</div>
-      <div class="po-doc-meta" style="margin:0 0 12px;">
-        <div><b>الدفعة:</b> ${sched?esc(sched.description):'—'}</div>
-        ${sched&&sched.pct?`<div><b>نسبتها من العقد:</b> ${fmt(sched.pct)}%</div>`:''}
-        ${sched&&sched.pay_condition?`<div><b>شرط الصرف:</b> ${esc(sched.pay_condition)}</div>`:''}
-      </div>`;
-  } else {
-    body = `<div style="font-weight:800;margin:4px 0 12px;">${esc(PAY_KINDS[p.kind]||p.kind)}</div>`;
   }
-  if(p.description) body += `<div style="margin:0 0 12px;"><b>البيان:</b> ${esc(p.description)}</div>`;
+  if(p.description) body += `<div style="margin:6px 0 10px;"><b>البيان:</b> ${esc(p.description)}</div>`;
 
+  // ---- الملخص المالي للمستخلص ----
   const tot = [];
   if(isWork){
     tot.push(`<div class="row"><span>${p.kind==='qty'?'قيمة الأعمال المنفذة':'إجمالي المستحق'}</span><span class="mono">${fmt(p.gross)} ر.س</span></div>`);
@@ -5144,16 +5164,42 @@ function printPayment(payId){
         </div>
       </div>
       <div class="divider"></div>
-      <div class="po-doc-meta">
-        <div><b>المشروع:</b> ${proj?esc(proj.name):'—'}</div>
-        <div><b>المقاول:</b> ${con?esc(con.name):'—'}</div>
-        <div><b>نطاق العمل:</b> ${con&&con.scope?esc(con.scope):'—'}</div>
-        <div><b>قيمة العقد:</b> ${con?fmt(con.contract_value)+' ر.س':'—'}</div>
-        <div><b>تاريخ المستخلص:</b> ${esc(p.pdate||'—')}</div>
+
+      <div class="po-doc-sec">بيانات المشروع</div>
+      <div class="po-doc-meta" style="margin:0 0 4px;">
+        ${mr('اسم المشروع', proj?esc(proj.name):'—')}
+        ${mr('كود المشروع', proj&&proj.code?esc(proj.code):'')}
+        ${mr('الموقع', proj&&proj.location?esc(proj.location):'')}
+        ${mr('نوع المشروع', proj&&proj.type?esc(proj.type):'')}
+        ${mr('مساحة الأرض', proj&&proj.land_area!=null?fmt(proj.land_area)+' م²':'')}
+        ${mr('مساحة البناء', proj&&proj.built_area!=null?fmt(proj.built_area)+' م²':'')}
+        ${mr('عدد الأدوار', proj&&proj.floors!=null?fmt(proj.floors):'')}
+        ${mr('عدد الوحدات', proj&&proj.units!=null?fmt(proj.units):'')}
+        ${mr('الحالة', proj&&proj.status?esc(proj.status):'')}
+      </div>
+
+      <div class="po-doc-sec">بيانات المقاول</div>
+      <div class="po-doc-meta" style="margin:0 0 4px;">
+        ${mr('اسم المقاول', con?esc(con.name):'—')}
+        ${mr('القيمة التعاقدية', con?fmt(con.contract_value)+' ر.س':'—')}
+        ${mr('الدفعة المقدمة', con&&N(con.advance_amount)?fmt(con.advance_amount)+' ر.س':'')}
+        ${mr('نسبة استرداد الدفعة المقدمة', con&&N(con.advance_recovery_pct)?fmt(con.advance_recovery_pct)+'%':'')}
+        ${mr('نسبة المحتجز', con&&N(con.retention_pct)?fmt(con.retention_pct)+'%':'')}
+        ${mr('نسبة ضريبة القيمة المضافة', con&&con.vat_pct!=null?fmt(con.vat_pct)+'%':'')}
+      </div>
+      ${con&&con.scope?`<div style="margin:6px 0 4px;white-space:pre-wrap;"><b>نطاق العمل:</b> ${esc(con.scope)}</div>`:''}
+
+      ${schedTbl}
+
+      <div class="po-doc-sec">تفاصيل المستخلص</div>
+      <div class="po-doc-meta" style="margin:0 0 8px;">
+        <div><b>النوع:</b> ${esc(PAY_KINDS[p.kind]||p.kind)}</div>
+        <div><b>التاريخ:</b> ${esc(p.pdate||'—')}</div>
         ${p.completion_pct!=null?`<div><b>نسبة الإنجاز:</b> ${fmt(p.completion_pct)}%</div>`:''}
       </div>
       ${body}
       <div class="po-doc-totals">${tot.join('')}</div>
+
       <div class="po-doc-sign">
         <div><div class="sign-line"></div><div>توقيع المقاول</div></div>
         <div><div class="sign-line"></div><div>إعداد مهندس الموقع</div></div>
