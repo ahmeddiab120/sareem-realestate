@@ -905,6 +905,10 @@ select#activeProjectSelect option{background:#33291F;color:#F3ECDD;text-align:ce
   body.printing-doc > .wrap{display:none !important;}
   body.printing-doc #reportLetterhead{display:none !important;}
   body.printing-doc #printArea{display:block !important;padding:30px;max-width:800px;margin:0 auto;color:#2B2620;}
+  /* a section title must never end a page alone with all its content on the
+     next — keep the first content block with it; small boxes stay whole */
+  .po-doc-sec{break-after:avoid;page-break-after:avoid;}
+  .po-doc-totals,.po-doc-sign{break-inside:avoid;page-break-inside:avoid;}
 }
 
 #reportLetterhead{display:none;}
@@ -4044,9 +4048,9 @@ function renderCosting(){
             <td class="mono">${fmt(pos.advanceBal)}</td>
             <td class="mono"${pos.manualDeds?' style="color:var(--brick-dark);"':''}>${pos.manualDeds?fmt(pos.manualDeds):'—'}</td>
             <td style="white-space:nowrap;">
+              ${can('edit_quantities')?`<button class="btn sm ghost" onclick="openContractorPayments('${project.id}','${c.id}')">المستخلصات (${paysCount})</button>`:''}
               <button class="icon-btn" onclick="printContractorStatement('${project.id}','${c.id}')" title="طباعة كشف مستخلصات المقاول">${icon('print')}</button>
-              ${can('edit_quantities')?`<button class="btn sm ghost" onclick="openContractorPayments('${project.id}','${c.id}')">المستخلصات (${paysCount})</button>
-              <button class="icon-btn" onclick="openContractorForm('${project.id}','${c.id}')" title="تعديل">${icon('edit')}</button>
+              ${can('edit_quantities')?`<button class="icon-btn" onclick="openContractorForm('${project.id}','${c.id}')" title="تعديل">${icon('edit')}</button>
               <button class="icon-btn" onclick="deleteContractorRow('${project.id}','${c.id}')" title="حذف">${icon('trash')}</button>`:''}
             </td>
           </tr>`;
