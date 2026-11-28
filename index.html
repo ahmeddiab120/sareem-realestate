@@ -748,7 +748,8 @@ body.unit-dragging .units-grid{touch-action:none;}
 @media (max-width:520px){.kind-pick{grid-template-columns:1fr;}}
 .todo-list{display:flex;flex-direction:column;max-height:340px;overflow:auto;margin-top:4px;}
 .todo-item{
-  display:flex;align-items:center;gap:10px;padding:6px 4px;min-height:44px;
+  /* flex-shrink:0 — بدونها القائمة العمودية ذات max-height تقلّص الصفوف لـ44px فيفيض النص الملتف على الصف التالي */
+  display:flex;align-items:center;gap:10px;padding:6px 4px;min-height:44px;flex-shrink:0;
   border-bottom:1px solid var(--glass-border-soft);cursor:pointer;
 }
 .todo-item:last-child{border-bottom:none;}
