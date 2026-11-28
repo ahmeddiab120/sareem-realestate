@@ -4044,6 +4044,7 @@ function renderCosting(){
             <td class="mono">${fmt(pos.advanceBal)}</td>
             <td class="mono"${pos.manualDeds?' style="color:var(--brick-dark);"':''}>${pos.manualDeds?fmt(pos.manualDeds):'—'}</td>
             <td style="white-space:nowrap;">
+              <button class="icon-btn" onclick="printContractorStatement('${project.id}','${c.id}')" title="طباعة كشف مستخلصات المقاول">${icon('print')}</button>
               ${can('edit_quantities')?`<button class="btn sm ghost" onclick="openContractorPayments('${project.id}','${c.id}')">المستخلصات (${paysCount})</button>
               <button class="icon-btn" onclick="openContractorForm('${project.id}','${c.id}')" title="تعديل">${icon('edit')}</button>
               <button class="icon-btn" onclick="deleteContractorRow('${project.id}','${c.id}')" title="حذف">${icon('trash')}</button>`:''}
@@ -5195,6 +5196,132 @@ function printPayment(payId){
       ${schedTbl}
 
       ${detailSec}
+
+      <div class="po-doc-sign">
+        <div><div class="sign-line"></div><div>توقيع المقاول</div></div>
+        <div><div class="sign-line"></div><div>إعداد مهندس الموقع</div></div>
+        <div><div class="sign-line"></div><div>اعتماد الإدارة</div></div>
+      </div>
+    </div>
+  `;
+  enterPrintMode('printing-doc');
+  window.print();
+}
+function printContractorStatement(projectId, cid){
+  const con = DB.project_contractors.find(c=>c.id===cid);
+  if(!con) return;
+  const proj = DB.projects.find(pr=>pr.id===projectId);
+  const logoSrc = (document.getElementById('companyLogo')||{}).src || '';
+  const N = v => Number(v)||0;
+  const mr = (label, val) => (val===null||val===undefined||val==='') ? '' : `<div><b>${label}:</b> ${val}</div>`;
+  const pos = contractorPosition(con);
+  const pays = [...contractorPaymentsOf(cid)].sort((a,b)=>String(a.pdate||'').localeCompare(String(b.pdate||'')));
+
+  // ---- جدول الدفعات التعاقدية (كشف عام — بدون تمييز دفعة معينة) ----
+  const allSched = contractorScheduleOf(cid);
+  const schedVatPct = N(con.vat_pct);
+  const schedTotal = allSched.reduce((s,x)=>s+N(x.amount),0);
+  const schedPaid  = allSched.filter(x=>scheduleIsPaid(x.id)).reduce((s,x)=>s+N(x.amount),0);
+  const schedVat   = r2(schedTotal*schedVatPct/100);
+  const schedTbl = allSched.length ? `
+      <div class="po-doc-sec">جدول الدفعات التعاقدية</div>
+      <div class="table-scroll">
+      <table class="po-doc-table">
+        <thead><tr><th>م</th><th>البيان</th><th>شرط الصرف</th><th>النسبة</th><th>المبلغ</th><th>الضريبة (${fmt(schedVatPct)}%)</th><th>شامل الضريبة</th><th>الحالة</th></tr></thead>
+        <tbody>
+          ${allSched.map((s,i)=>{
+            const amt = N(s.amount), vat = r2(amt*schedVatPct/100);
+            return `<tr>
+              <td>${i+1}</td><td>${esc(s.description)}</td><td>${s.pay_condition?esc(s.pay_condition):'—'}</td>
+              <td class="mono">${N(s.pct)?fmt(s.pct)+'%':'—'}</td><td class="mono">${fmt(amt)}</td>
+              <td class="mono">${fmt(vat)}</td><td class="mono">${fmt(r2(amt+vat))}</td>
+              <td>${scheduleIsPaid(s.id)?'مصروفة':'مستحقة'}</td></tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+      </div>
+      <div class="po-doc-totals">
+        <div class="row"><span>إجمالي جدول الدفعات</span><span class="mono">${fmt(schedTotal)} ر.س</span></div>
+        <div class="row"><span>ضريبة القيمة المضافة (${fmt(schedVatPct)}%)</span><span class="mono">${fmt(schedVat)} ر.س</span></div>
+        <div class="row grand"><span>الإجمالي شامل الضريبة</span><span class="mono">${fmt(r2(schedTotal+schedVat))} ر.س</span></div>
+        <div class="row"><span>المصروف منها</span><span class="mono">${fmt(schedPaid)} ر.س</span></div>
+        <div class="row grand"><span>المتبقي من الجدول</span><span class="mono">${fmt(schedTotal-schedPaid)} ر.س</span></div>
+      </div>` : '';
+
+  // ---- كل المستخلصات والصرفيات المصروفة ----
+  const vatTotal = pays.reduce((s,p)=>s+paymentVat(p).amt,0);
+  const paysTbl = `
+      <div class="po-doc-sec">المستخلصات والصرفيات</div>
+      ${pays.length ? `
+      <div class="table-scroll">
+      <table class="po-doc-table">
+        <thead><tr><th>م</th><th>التاريخ</th><th>النوع</th><th>البيان</th><th>الإجمالي</th><th>خصم مقدمة</th><th>محتجز</th><th>خصم يدوي</th><th>الصافي</th><th>الضريبة</th><th>شامل الضريبة</th></tr></thead>
+        <tbody>
+          ${pays.map((p,i)=>{
+            const pv = paymentVat(p);
+            return `<tr>
+              <td>${i+1}</td><td>${esc(p.pdate||'—')}</td><td>${esc(PAY_KINDS[p.kind]||p.kind)}</td><td>${p.description?esc(p.description):'—'}</td>
+              <td class="mono">${fmt(p.gross)}</td>
+              <td class="mono">${N(p.advance_ded)?fmt(p.advance_ded):'—'}</td>
+              <td class="mono">${N(p.retention_ded)?fmt(p.retention_ded):'—'}</td>
+              <td class="mono">${N(p.manual_ded)?fmt(p.manual_ded):'—'}</td>
+              <td class="mono">${fmt(p.net)}</td>
+              <td class="mono">${pv.amt?fmt(pv.amt):'—'}</td>
+              <td class="mono">${fmt(pv.total)}</td></tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+      </div>` : `<div style="margin:4px 0 8px;">لا توجد مستخلصات مصروفة بعد</div>`}`;
+
+  document.getElementById('printArea').innerHTML = `
+    <div class="po-doc">
+      <div class="po-doc-head">
+        <div style="display:flex;align-items:center;gap:12px;">
+          ${logoSrc?`<img src="${logoSrc}" alt="شعار الشركة" style="height:58px;width:auto;border-radius:8px;object-fit:cover;">`:''}
+          <div>
+            <div class="po-doc-company">شركة صريم العقارية</div>
+            <div class="small-muted">Sareem Real Estate Company</div>
+          </div>
+        </div>
+        <div class="po-doc-title">
+          <div>كشف مستخلصات المقاول</div>
+          <div class="mono" style="font-size:13px;">${esc(todayStr())}</div>
+        </div>
+      </div>
+      <div class="divider"></div>
+
+      <div class="po-doc-sec">بيانات المشروع</div>
+      <div class="po-doc-meta" style="margin:0 0 4px;">
+        ${mr('اسم المشروع', proj?esc(proj.name):'—')}
+        ${mr('كود المشروع', proj&&proj.code?esc(proj.code):'')}
+        ${mr('الموقع', proj&&proj.location?esc(proj.location):'')}
+      </div>
+
+      <div class="po-doc-sec">بيانات المقاول</div>
+      <div class="po-doc-meta" style="margin:0 0 4px;">
+        ${mr('اسم المقاول', esc(con.name))}
+        ${mr('القيمة التعاقدية', fmt(con.contract_value)+' ر.س')}
+        ${mr('الدفعة المقدمة', N(con.advance_amount)?fmt(con.advance_amount)+' ر.س':'')}
+        ${mr('نسبة استرداد الدفعة المقدمة', N(con.advance_recovery_pct)?fmt(con.advance_recovery_pct)+'%':'')}
+        ${mr('نسبة المحتجز', N(con.retention_pct)?fmt(con.retention_pct)+'%':'')}
+        ${mr('نسبة ضريبة القيمة المضافة', con.vat_pct!=null?fmt(con.vat_pct)+'%':'')}
+      </div>
+      ${con.scope?`<div style="margin:6px 0 4px;white-space:pre-wrap;"><b>نطاق العمل:</b> ${esc(con.scope)}</div>`:''}
+
+      ${schedTbl}
+
+      ${paysTbl}
+
+      <div class="po-doc-sec">ملخص الموقف المالي</div>
+      <div class="po-doc-totals">
+        <div class="row"><span>القيمة التعاقدية</span><span class="mono">${fmt(con.contract_value)} ر.س</span></div>
+        <div class="row"><span>المنفذ (مستخلصات الأعمال)</span><span class="mono">${fmt(pos.executed)} ر.س</span></div>
+        <div class="row"><span>المدفوع فعلياً</span><span class="mono">${fmt(pos.paid)} ر.س</span></div>
+        <div class="row grand"><span>المتبقي من العقد</span><span class="mono">${fmt(pos.rest)} ر.س</span></div>
+        <div class="row"><span>رصيد المحتجز (قابل للإفراج)</span><span class="mono">${fmt(pos.retentionBal)} ر.س</span></div>
+        <div class="row"><span>الدفعة المقدمة (متبقي الاسترداد)</span><span class="mono">${fmt(pos.advanceBal)} ر.س</span></div>
+        <div class="row"><span>إجمالي ضريبة القيمة المضافة</span><span class="mono">${fmt(vatTotal)} ر.س</span></div>
+      </div>
 
       <div class="po-doc-sign">
         <div><div class="sign-line"></div><div>توقيع المقاول</div></div>
