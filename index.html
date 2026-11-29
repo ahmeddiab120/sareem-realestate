@@ -4422,7 +4422,8 @@ function contractorScheduleOf(cid){
   return (DB.contractor_payment_schedule||[]).filter(s=>s.contractor_id===cid)
     .slice().sort((a,b)=> (Number(a.sort)||0)-(Number(b.sort)||0) || String(a.created_at||'').localeCompare(String(b.created_at||'')));
 }
-function scheduleIsPaid(sid){ return (DB.contractor_payments||[]).some(p=>p.schedule_id===sid); }
+function paymentScheduleIds(p){ return String((p&&p.schedule_id)||'').split(',').filter(Boolean); }
+function scheduleIsPaid(sid){ return (DB.contractor_payments||[]).some(p=>paymentScheduleIds(p).includes(sid)); }
 // full money position of one contractor. paid = Σ net of every kind (no opening
 // balance any more); executed = work مستخلصات only (advance and release are cash
 // events, not executed work).
@@ -4692,7 +4693,7 @@ async function deleteScheduleRow(projectId, cid, sid){
 }
 
 /* ---------- المستخلصات ---------- */
-let PAY_DRAFT = {kind:'installment', scheduleId:'', rows:[], skipRetention:false, skipAdvance:false};
+let PAY_DRAFT = {kind:'installment', scheduleIds:[], rows:[], skipRetention:false, skipAdvance:false};
 function openContractorPayments(projectId, cid){
   if(denyIf('edit_quantities')) return;
   const c = DB.project_contractors.find(x=>x.id===cid && x.project_id===projectId);
@@ -4753,7 +4754,7 @@ function openPaymentForm(projectId, cid){
   if(denyIf('edit_quantities')) return;
   const c = DB.project_contractors.find(x=>x.id===cid && x.project_id===projectId);
   if(!c) return;
-  PAY_DRAFT = {kind:'installment', scheduleId:'', rows:[], skipRetention:false, skipAdvance:false};
+  PAY_DRAFT = {kind:'installment', scheduleIds:[], rows:[], skipRetention:false, skipAdvance:false};
   openModal(`
     <h3>مستخلص جديد — ${esc(c.name)}</h3>
     <div class="kind-pick">
@@ -4766,7 +4767,8 @@ function openPaymentForm(projectId, cid){
       <div class="field full"><label>البيان / الوصف</label><input id="pay_desc"></div>
     </div>
     <div id="paySecInstallment" class="form-grid" style="margin:10px 0;">
-      <div class="field full"><label>الدفعة المستحقة</label><select id="pay_schedule" onchange="PAY_DRAFT.scheduleId=this.value; renderPaySummary('${cid}')"></select></div>
+      <div class="field full"><label>الدفعات المستحقة (واحدة أو أكثر)</label><select id="pay_schedule" multiple size="4" style="min-height:112px;" onchange="paySchedulePicked(this,'${cid}')"></select>
+      <div class="small-muted" style="margin-top:4px;">اضغط على أكثر من دفعة لتحديدها معًا — في الكمبيوتر اضغط مع Ctrl أو Cmd</div></div>
       <div class="field full"><div class="modal-sub" id="payScheduleHint" style="margin:0;display:none;">لا توجد دفعات مستحقة — أضف الدفعات من «جدول الدفعات»</div></div>
     </div>
     <div id="paySecQty" style="display:none;margin:10px 0;">
@@ -4815,12 +4817,17 @@ function renderSchedulePicker(cid){
   if(!rows.length){
     sel.innerHTML = '<option value="">— لا توجد دفعات مستحقة —</option>';
     if(hint) hint.style.display = '';
-    PAY_DRAFT.scheduleId = '';
+    PAY_DRAFT.scheduleIds = [];
     return;
   }
   if(hint) hint.style.display = 'none';
-  if(!PAY_DRAFT.scheduleId || !rows.some(s=>s.id===PAY_DRAFT.scheduleId)) PAY_DRAFT.scheduleId = '';
-  sel.innerHTML = '<option value="">— اختر الدفعة —</option>' + rows.map(s=>`<option value="${s.id}" ${PAY_DRAFT.scheduleId===s.id?'selected':''}>${esc(s.description)} — ${fmt(s.amount)}</option>`).join('');
+  PAY_DRAFT.scheduleIds = (PAY_DRAFT.scheduleIds||[]).filter(id=>rows.some(s=>s.id===id));
+  sel.innerHTML = rows.map(s=>`<option value="${s.id}" ${(PAY_DRAFT.scheduleIds||[]).includes(s.id)?'selected':''}>${esc(s.description)} — ${fmt(s.amount)}</option>`).join('');
+}
+function paySchedulePicked(sel, cid){
+  const opts = sel.selectedOptions ? Array.from(sel.selectedOptions) : Array.from(sel.options||[]).filter(o=>o.selected);
+  PAY_DRAFT.scheduleIds = opts.map(o=>o.value).filter(Boolean);
+  renderPaySummary(cid);
 }
 function addPayQtyRow(projectId, cid){
   PAY_DRAFT.rows.push({item_id:'', qty:0, unit_price:0});
@@ -4885,8 +4892,8 @@ function draftGross(cid){
       return it ? s + (Number(r.qty)||0)*(Number(r.unit_price)||0) : s;
     },0);
   }
-  const s = contractorScheduleOf(cid).find(x=>x.id===PAY_DRAFT.scheduleId);
-  return s ? (Number(s.amount)||0) : 0;
+  const ids = PAY_DRAFT.scheduleIds||[];
+  return contractorScheduleOf(cid).filter(x=>ids.includes(x.id)).reduce((s,x)=>s+(Number(x.amount)||0),0);
 }
 function renderPaySummary(cid){
   const box = document.getElementById('paySummary');
@@ -4919,13 +4926,16 @@ async function savePayment(projectId, cid){
   let gross = 0, scheduleId = null;
   const qtyRowsOut = [];
   if(kind==='installment'){
-    scheduleId = PAY_DRAFT.scheduleId;
-    if(!scheduleId){ toast('اختر الدفعة من جدول الدفعات'); return; }
-    const s = contractorScheduleOf(cid).find(x=>x.id===scheduleId);
-    if(!s){ toast('الدفعة غير موجودة — حدّث الجدول'); return; }
-    if(scheduleIsPaid(scheduleId)){ toast('هذه الدفعة مصروفة بالفعل في مستخلص سابق'); return; }
-    gross = Number(s.amount)||0;
-    if(gross<=0){ toast('قيمة الدفعة صفر — عدّلها من جدول الدفعات'); return; }
+    const ids = PAY_DRAFT.scheduleIds||[];
+    if(!ids.length){ toast('اختر دفعة واحدة على الأقل من جدول الدفعات'); return; }
+    const picked = contractorScheduleOf(cid).filter(x=>ids.includes(x.id));
+    if(picked.length!==ids.length){ toast('إحدى الدفعات المختارة لم تعد موجودة — حدّث الجدول'); return; }
+    for(const s of picked){
+      if(scheduleIsPaid(s.id)){ toast(`الدفعة «${s.description}» مصروفة بالفعل في مستخلص سابق`); return; }
+    }
+    scheduleId = ids.join(',');
+    gross = picked.reduce((s,x)=>s+(Number(x.amount)||0),0);
+    if(gross<=0){ toast('قيمة الدفعات المختارة صفر — عدّلها من جدول الدفعات'); return; }
   } else {
     const rows = PAY_DRAFT.rows.filter(r=>r.item_id);
     if(!rows.length || rows.every(r=>!(Number(r.qty)>0))){ toast('أضف بنداً واحداً على الأقل بكمية أكبر من صفر'); return; }
@@ -5044,7 +5054,8 @@ function openPaymentDetails(payId){
   const p = DB.contractor_payments.find(x=>x.id===payId);
   if(!p) return;
   const rows = (DB.payment_qty_rows||[]).filter(r=>r.payment_id===payId);
-  const sched = p.schedule_id ? (DB.contractor_payment_schedule||[]).find(s=>s.id===p.schedule_id) : null;
+  const scheds = paymentScheduleIds(p).map(id=>(DB.contractor_payment_schedule||[]).find(s=>s.id===id)).filter(Boolean);
+  const sched = scheds.length ? {description: scheds.map(s=>s.description).join(' + ')} : null;
   openModal(`
     <h3>تفاصيل — ${esc(p.pdate||'')}</h3>
     <div class="small-muted" style="margin-bottom:8px;">${esc(PAY_KINDS[p.kind]||p.kind)}${p.description?' — '+esc(p.description):''}${sched?' — '+esc(sched.description):''}</div>
@@ -5099,14 +5110,14 @@ function printPayment(payId){
         <thead><tr><th>م</th><th>البيان</th><th>شرط الصرف</th><th>النسبة</th><th>المبلغ</th><th>الضريبة (${fmt(schedVatPct)}%)</th><th>شامل الضريبة</th><th>الحالة</th></tr></thead>
         <tbody>
           ${allSched.map((s,i)=>{
-            const cur = (p.schedule_id===s.id);
+            const cur = paymentScheduleIds(p).includes(s.id);
             const paid = scheduleIsPaid(s.id);
             const amt = N(s.amount), vat = r2(amt*schedVatPct/100);
             return `<tr${cur?' style="background:#EADFC4;font-weight:700;"':''}>
               <td>${i+1}</td><td>${esc(s.description)}</td><td>${s.pay_condition?esc(s.pay_condition):'—'}</td>
               <td class="mono">${N(s.pct)?fmt(s.pct)+'%':'—'}</td><td class="mono">${fmt(amt)}</td>
               <td class="mono">${fmt(vat)}</td><td class="mono">${fmt(r2(amt+vat))}</td>
-              <td>${cur?'◀ هذه الدفعة':(paid?'مصروفة':'مستحقة')}</td></tr>`;
+              <td>${cur?'◀ ضمن هذا المستخلص':(paid?'مصروفة':'مستحقة')}</td></tr>`;
           }).join('')}
         </tbody>
       </table>
