@@ -5181,7 +5181,7 @@ function printPayment(payId){
               <td>${i+1}</td><td>${esc(s.description)}</td><td>${s.pay_condition?esc(s.pay_condition):'—'}</td>
               <td class="mono">${N(s.pct)?fmt(s.pct)+'%':'—'}</td><td class="mono">${fmt(amt)}</td>
               <td class="mono">${fmt(vat)}</td><td class="mono">${fmt(r2(amt+vat))}</td>
-              <td>${cur?'◀ ضمن هذا المستخلص':(paid?'مصروفة':'مستحقة')}</td></tr>`;
+              <td>${cur?'◀ ضمن هذا المستخلص':(paid?'مصروفة':'')}</td></tr>`;
           }).join('')}
         </tbody>
       </table>
@@ -5319,7 +5319,7 @@ function printContractorStatement(projectId, cid){
               <td>${i+1}</td><td>${esc(s.description)}</td><td>${s.pay_condition?esc(s.pay_condition):'—'}</td>
               <td class="mono">${N(s.pct)?fmt(s.pct)+'%':'—'}</td><td class="mono">${fmt(amt)}</td>
               <td class="mono">${fmt(vat)}</td><td class="mono">${fmt(r2(amt+vat))}</td>
-              <td>${scheduleIsPaid(s.id)?'مصروفة':'مستحقة'}</td></tr>`;
+              <td>${scheduleIsPaid(s.id)?'مصروفة':''}</td></tr>`;
           }).join('')}
         </tbody>
       </table>
