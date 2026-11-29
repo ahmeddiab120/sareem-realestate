@@ -5336,8 +5336,12 @@ function printContractorStatement(projectId, cid){
         <tbody>
           ${pays.map((p,i)=>{
             const pv = paymentVat(p);
+            const payDesc = paymentScheduleIds(p).map(id=>{
+              const s = allSched.find(x=>x.id===id);
+              return s&&s.description?s.description:'';
+            }).filter(Boolean).join(' + ') || p.description;
             return `<tr>
-              <td>${i+1}</td><td>${esc(p.pdate||'—')}</td><td>${esc(PAY_KINDS[p.kind]||p.kind)}</td><td>${p.description?esc(p.description):'—'}</td>
+              <td>${i+1}</td><td>${esc(p.pdate||'—')}</td><td>${esc(PAY_KINDS[p.kind]||p.kind)}</td><td>${payDesc?esc(payDesc):'—'}</td>
               <td class="mono">${fmt(p.gross)}</td>
               <td class="mono">${N(p.advance_ded)?fmt(p.advance_ded):'—'}</td>
               <td class="mono">${N(p.retention_ded)?fmt(p.retention_ded):'—'}</td>
