@@ -4365,9 +4365,9 @@ function openContractorForm(projectId, rowId){
     <div class="form-grid">
       <div class="field full"><label>اسم المقاول*</label><input id="c_name" value="${esc(c?c.name:'')}"></div>
       <div class="field full"><label>نطاق العمل</label><textarea id="c_scope">${esc(c?c.scope||'':'')}</textarea></div>
-      <div class="field"><label>القيمة التعاقدية</label><input id="c_value" type="number" step="0.01" min="0" value="${esc(c&&c.contract_value!=null?c.contract_value:'')}" oninput="updateAdvancePctPreview()"></div>
-      <div class="field"><label>الدفعة المقدمة</label><input id="c_advance" type="number" step="0.01" min="0" value="${esc(c&&c.advance_amount!=null?c.advance_amount:'')}" oninput="updateAdvancePctPreview()"></div>
-      <div class="field"><label>نسبة الاسترداد (محسوبة تلقائيًا)</label><input id="c_advance_pct_preview" class="mono" readonly value="${c&&Number(c.contract_value)>0?(Math.round(advanceRecoveryPct(c)*10000)/10000)+'%':'—'}"></div>
+      <div class="field"><label>القيمة التعاقدية</label><input id="c_value" type="number" step="0.01" min="0" value="${esc(c&&c.contract_value!=null?c.contract_value:'')}"></div>
+      <div class="field"><label>الدفعة المقدمة</label><input id="c_advance" type="number" step="0.01" min="0" value="${esc(c&&c.advance_amount!=null?c.advance_amount:'')}"></div>
+      <div class="field"><label>نسبة استرداد الدفعة المقدمة من كل مستخلص %</label><input id="c_advance_pct" type="number" step="0.01" min="0" max="100" value="${esc(c&&c.advance_recovery_pct!=null?c.advance_recovery_pct:'')}"></div>
       <div class="field"><label>نسبة المحتجز %</label><input id="c_retention_pct" type="number" step="0.01" min="0" max="100" value="${esc(c&&c.retention_pct!=null?c.retention_pct:'')}"></div>
       <div class="field"><label>نسبة ضريبة القيمة المضافة %</label><input id="c_vat_pct" type="number" step="0.01" min="0" max="100" value="${esc(c&&c.vat_pct!=null?c.vat_pct:15)}"></div>
       ${c?`<div class="field full"><div class="modal-sub" id="c_remainder" style="margin:0;"></div></div>`:''}
@@ -4378,16 +4378,7 @@ function openContractorForm(projectId, rowId){
       <button class="btn ghost" onclick="requestCloseModal()">إلغاء</button>
     </div>
   `);
-  updateAdvancePctPreview();
   if(c) contractorRemainderPreview(c);
-}
-function updateAdvancePctPreview(){
-  const el = document.getElementById('c_advance_pct_preview');
-  if(!el) return;
-  const cv = Number(document.getElementById('c_value').value)||0;
-  const adv = Number(document.getElementById('c_advance').value)||0;
-  const pct = cv>0 ? Math.round(adv/cv*100*10000)/10000 : 0;
-  el.value = cv>0 ? pct+'%' : '—';
 }
 // read-only money position so an edit shows where the contractor stands; the
 // figures come from the مستخلصات, never from a hand-typed paid field
@@ -4402,15 +4393,13 @@ async function saveContractorRow(projectId, rowId){
   const name = document.getElementById('c_name').value.trim();
   if(!name){ toast('أدخل اسم المقاول'); return; }
   const vatEl = document.getElementById('c_vat_pct');
-  const contractValue = Number(document.getElementById('c_value').value)||0;
-  const advanceAmount = Number(document.getElementById('c_advance').value)||0;
   const data = {
     project_id: projectId,
     name,
     scope: document.getElementById('c_scope').value.trim(),
-    contract_value: contractValue,
-    advance_amount: advanceAmount,
-    advance_recovery_pct: advanceRecoveryPct({contract_value:contractValue, advance_amount:advanceAmount}),
+    contract_value: Number(document.getElementById('c_value').value)||0,
+    advance_amount: Number(document.getElementById('c_advance').value)||0,
+    advance_recovery_pct: Number(document.getElementById('c_advance_pct').value)||0,
     retention_pct: Number(document.getElementById('c_retention_pct').value)||0,
     vat_pct: vatEl && vatEl.value!=='' ? (Number(vatEl.value)||0) : null,
   };
@@ -4467,10 +4456,6 @@ function paymentVat(p){
   const amt = r2(net*pct/100);
   return {pct, amt, total: r2(net+amt)};
 }
-function advanceRecoveryPct(c){
-  const cv = Number(c&&c.contract_value)||0;
-  return cv>0 ? (Number(c&&c.advance_amount)||0)/cv*100 : 0;
-}
 function contractorPosition(c){
   const pays = contractorPaymentsOf(c.id);
   const executed = pays.filter(p=>p.kind==='installment'||p.kind==='qty').reduce((s,p)=>s+(Number(p.gross)||0),0);
@@ -4492,15 +4477,16 @@ function contractorPosition(c){
 }
 function itemExecutedQty(itemId){ return (DB.payment_qty_rows||[]).filter(r=>r.item_id===itemId).reduce((s,r)=>s+(Number(r.qty)||0),0); }
 function itemRemainingQty(it){ return (Number(it.contract_qty)||0) - itemExecutedQty(it.id); }
-// pure math so it stays testable. advance recovery = advance_amount / contract_value
-// applied to the مستخلص, capped at the remaining advance; retention is a fixed %; advance and release
+// pure math so it stays testable. advance recovery = advance_amount × manual pct
+// capped at the remaining advance; retention is a fixed %; advance and release
 // events carry no deductions and no VAT; VAT is computed on the net.
 function computePaymentFigures(o){
   const gross = Math.max(0, Number(o.gross)||0);
   if(o.kind==='release' || o.kind==='advance'){
     return {advance_ded:0, retention_ded:0, manual_ded:0, net:r2(gross), vat_pct:0, vat_amount:0, total_with_vat:r2(gross)};
   }
-  const advance_ded = o.skipAdvance ? 0 : Math.min(Math.max(0,Number(o.advanceBal)||0), gross*(Math.max(0,Number(o.advancePct)||0)/100));
+  const advanceBase = Math.max(0, Number(o.advanceAmount)||0);
+  const advance_ded = o.skipAdvance ? 0 : Math.min(Math.max(0,Number(o.advanceBal)||0), advanceBase*(Math.max(0,Number(o.advancePct)||0)/100));
   const retention_ded = o.skipRetention ? 0 : gross*(Math.max(0,Number(o.retentionPct)||0)/100);
   const manual_ded = Math.max(0, Number(o.manualDed)||0);
   const net = r2(gross - advance_ded - retention_ded - manual_ded);
@@ -4974,7 +4960,7 @@ function renderPaySummary(cid){
   const manualEl = document.getElementById('pay_manual');
   const manual = manualEl ? (Number(manualEl.value)||0) : 0;
   const gross = draftGross(cid);
-  const figs = computePaymentFigures({kind:PAY_DRAFT.kind, gross, advanceBal:pos.advanceBal, advancePct:advanceRecoveryPct(c), retentionPct:c.retention_pct, vatPct:c.vat_pct, skipRetention:PAY_DRAFT.skipRetention, skipAdvance:PAY_DRAFT.skipAdvance, manualDed:manual});
+  const figs = computePaymentFigures({kind:PAY_DRAFT.kind, gross, advanceBal:pos.advanceBal, advancePct:c.advance_recovery_pct, advanceAmount:c.advance_amount, retentionPct:c.retention_pct, vatPct:c.vat_pct, skipRetention:PAY_DRAFT.skipRetention, skipAdvance:PAY_DRAFT.skipAdvance, manualDed:manual});
   const rows = [[PAY_DRAFT.kind==='qty'?'قيمة الأعمال':'قيمة الدفعة', gross]];
   rows.push(['استرداد الدفعة المقدمة', -figs.advance_ded]);
   rows.push(['المحتجز', -figs.retention_ded]);
@@ -5031,7 +5017,7 @@ async function savePayment(projectId, cid){
   const reasonEl = document.getElementById('pay_manual_reason');
   const reason = reasonEl ? reasonEl.value.trim() : '';
   if(manual>0 && !reason){ toast('اكتب سبب الخصم اليدوي'); return; }
-  const figs = computePaymentFigures({kind, gross, advanceBal:pos.advanceBal, advancePct:advanceRecoveryPct(c), retentionPct:c.retention_pct, vatPct:c.vat_pct, skipRetention:PAY_DRAFT.skipRetention, skipAdvance:PAY_DRAFT.skipAdvance, manualDed:manual});
+  const figs = computePaymentFigures({kind, gross, advanceBal:pos.advanceBal, advancePct:c.advance_recovery_pct, advanceAmount:c.advance_amount, retentionPct:c.retention_pct, vatPct:c.vat_pct, skipRetention:PAY_DRAFT.skipRetention, skipAdvance:PAY_DRAFT.skipAdvance, manualDed:manual});
   const compEl = document.getElementById('pay_completion');
   const compVal = compEl && compEl.value!=='' ? Math.min(100, Math.max(0, Number(compEl.value)||0)) : null;
   const pay = {
@@ -5278,7 +5264,7 @@ function printPayment(payId){
         ${mr('اسم المقاول', con?esc(con.name):'—')}
         ${mr('القيمة التعاقدية', con?fmt(con.contract_value)+' ر.س':'—')}
         ${mr('الدفعة المقدمة', con&&N(con.advance_amount)?fmt(con.advance_amount)+' ر.س':'')}
-        ${mr('نسبة استرداد الدفعة المقدمة', con&&N(advanceRecoveryPct(con))?fmt(advanceRecoveryPct(con))+'%':'')}
+        ${mr('نسبة استرداد الدفعة المقدمة', con&&N(con.advance_recovery_pct)?fmt(con.advance_recovery_pct)+'%':'')}
         ${mr('نسبة المحتجز', con&&N(con.retention_pct)?fmt(con.retention_pct)+'%':'')}
         ${mr('نسبة ضريبة القيمة المضافة', con&&con.vat_pct!=null?fmt(con.vat_pct)+'%':'')}
       </div>
@@ -5393,7 +5379,7 @@ function printContractorStatement(projectId, cid){
         ${mr('اسم المقاول', esc(con.name))}
         ${mr('القيمة التعاقدية', fmt(con.contract_value)+' ر.س')}
         ${mr('الدفعة المقدمة', N(con.advance_amount)?fmt(con.advance_amount)+' ر.س':'')}
-        ${mr('نسبة استرداد الدفعة المقدمة', N(advanceRecoveryPct(con))?fmt(advanceRecoveryPct(con))+'%':'')}
+        ${mr('نسبة استرداد الدفعة المقدمة', N(con.advance_recovery_pct)?fmt(con.advance_recovery_pct)+'%':'')}
         ${mr('نسبة المحتجز', N(con.retention_pct)?fmt(con.retention_pct)+'%':'')}
         ${mr('نسبة ضريبة القيمة المضافة', con.vat_pct!=null?fmt(con.vat_pct)+'%':'')}
       </div>
