@@ -4722,6 +4722,7 @@ function openContractorPayments(projectId, cid){
   if(!c) return;
   const pays = contractorPaymentsOf(cid).slice().sort((a,b)=>String(b.pdate||'').localeCompare(String(a.pdate||'')) || String(b.created_at||'').localeCompare(String(a.created_at||'')));
   const pos = contractorPosition(c);
+  const allSched = contractorScheduleOf(cid);
   openModal(`
     <h3>مستخلصات — ${esc(c.name)}</h3>
     <div class="pos-chips">
@@ -4744,12 +4745,18 @@ function openContractorPayments(projectId, cid){
     </div>
     <div class="table-scroll">
     <table>
-      <thead><tr><th>التاريخ</th><th>النوع</th><th>البيان</th><th>الإجمالي</th><th>خصم الدفعة المقدمة</th><th>محتجز</th><th>خصم يدوي</th><th>الصافي</th><th>الضريبة</th><th>شامل الضريبة</th><th>إنجاز %</th><th></th></tr></thead>
+      <thead><tr><th>التاريخ</th><th>النوع</th><th>وصف الدفعة</th><th>الإجمالي</th><th>خصم الدفعة المقدمة</th><th>محتجز</th><th>خصم يدوي</th><th>الصافي</th><th>الضريبة</th><th>شامل الضريبة</th><th>إنجاز %</th><th></th></tr></thead>
       <tbody>
-        ${pays.length? pays.map(p=>{ const pv = paymentVat(p); return `<tr>
+        ${pays.length? pays.map(p=>{
+          const pv = paymentVat(p);
+          const payDesc = paymentScheduleIds(p).map(id=>{
+            const s = allSched.find(x=>x.id===id);
+            return s&&s.description?s.description:'';
+          }).filter(Boolean).join(' + ') || p.description;
+          return `<tr>
           <td class="mono">${esc(p.pdate||'')}</td>
           <td>${esc(PAY_KINDS[p.kind]||p.kind)}</td>
-          <td>${p.description? esc(p.description):'—'}${p.skip_retention?' <span class="small-muted">(بدون محتجز)</span>':''}${p.skip_advance?' <span class="small-muted">(بدون استرداد الدفعة المقدمة)</span>':''}</td>
+          <td>${payDesc? esc(payDesc):'—'}${p.skip_retention?' <span class="small-muted">(بدون محتجز)</span>':''}${p.skip_advance?' <span class="small-muted">(بدون استرداد الدفعة المقدمة)</span>':''}</td>
           <td class="mono">${fmt(p.gross)}</td>
           <td class="mono">${fmt(p.advance_ded)}</td>
           <td class="mono">${fmt(p.retention_ded)}</td>
