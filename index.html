@@ -740,6 +740,24 @@ body.unit-dragging .units-grid{touch-action:none;}
 .pay-sum .row.total{border-top:1px solid var(--glass-border-soft);margin-top:6px;padding-top:9px;font-size:14px;font-weight:800;color:var(--ink);}
 .pay-sum .row.total b{color:var(--brick-dark);}
 .pay-sum .row.vat b{color:var(--amber);}
+/* BOQ row editor (مستخلص تشطيب) — glass cards, not a raw table */
+.pay-qty-list{display:flex;flex-direction:column;gap:8px;}
+.pay-qty-card{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--glass-border-soft);border-radius:16px;background:rgba(255,255,255,0.5);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);}
+.pay-qty-top{display:flex;align-items:center;gap:8px;}
+.pay-qty-top select{flex:1 1 auto;min-width:0;font-family:'Tajawal',sans-serif;font-size:13px;color:var(--ink);padding:0 12px;min-height:40px;border:1px solid var(--glass-border);border-radius:12px;background:rgba(255,255,255,0.55);outline:none;cursor:pointer;}
+.pay-qty-bot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+.pay-qty-step{display:flex;align-items:center;gap:6px;flex-shrink:0;}
+.pay-qty-step button{width:34px;height:34px;border-radius:50%;border:1px solid var(--glass-border);background:rgba(255,255,255,0.6);color:var(--brick-dark);font-size:16px;font-weight:800;cursor:pointer;line-height:1;}
+.pay-qty-step input{width:76px;text-align:center;font-family:'IBM Plex Mono',monospace;font-size:13px;color:var(--ink);padding:0 6px;min-height:40px;border:1px solid var(--glass-border);border-radius:12px;background:rgba(255,255,255,0.55);outline:none;}
+.pay-qty-chip{flex:1 1 92px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 10px;border-radius:12px;background:rgba(203,182,142,0.14);}
+.pay-qty-chip span{font-size:10.5px;color:var(--ink-soft);}
+.pay-qty-chip b{font-family:'IBM Plex Mono',monospace;font-size:13px;color:var(--ink);white-space:nowrap;}
+.pay-qty-chip.total b{color:var(--brick-dark);font-weight:700;}
+.pay-qty-del{width:36px;height:36px;border-radius:50%;border:none;background:rgba(168,62,62,0.08);color:var(--ink-soft);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;}
+@media (hover:hover){
+  .pay-qty-step button:hover{background:rgba(234,223,196,0.6);}
+  .pay-qty-del:hover{color:var(--red);background:rgba(168,62,62,0.16);}
+}
 .kind-pick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 4px;}
 .kind-opt{display:flex;flex-direction:column;gap:3px;align-items:flex-start;padding:14px 16px;min-height:64px;border:1.5px solid var(--glass-border);border-radius:18px;background:rgba(255,255,255,0.5);cursor:pointer;text-align:right;transition:border-color .15s,background .15s;}
 .kind-opt b{font-size:14px;color:var(--ink);}
@@ -4776,10 +4794,7 @@ function openPaymentForm(projectId, cid){
         <b style="font-size:13px;">بنود الكميات</b>
         <button class="btn sm ghost" type="button" onclick="addPayQtyRow('${projectId}','${cid}')">+ إضافة سطر</button>
       </div>
-      <div class="table-scroll"><table>
-        <thead><tr><th>البند</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th><th></th></tr></thead>
-        <tbody id="payQtyRows"></tbody>
-      </table></div>
+      <div id="payQtyRows" class="pay-qty-list"></div>
     </div>
     <div class="form-grid">
       <div class="field full" style="display:flex;gap:18px;flex-wrap:wrap;">
@@ -4840,48 +4855,61 @@ function payRowItem(i, val, projectId, cid){
   row.unit_price = it ? (Number(it.unit_price)||0) : 0;
   renderPayQtyRows(projectId, cid);
 }
-function payRowQty(i, val, projectId, cid, el){
+function payRowQty(i, val, cid){
   const row = PAY_DRAFT.rows[i]; if(!row) return;
   row.qty = Number(val)||0;
-  // update the line-total cell in place — re-rendering the whole table on every
-  // keystroke would drop focus from the qty input
-  const tr = el && el.closest ? el.closest('tr') : null;
-  const cell = tr && tr.children[3];
-  if(cell) cell.textContent = fmt((Number(row.qty)||0)*(Number(row.unit_price)||0));
+  // patch the total chip in place — re-rendering on every keystroke drops focus
+  const chip = document.getElementById('payRowTot'+i);
+  if(chip) chip.textContent = row.item_id ? fmt(r2((Number(row.qty)||0)*(Number(row.unit_price)||0))) : '—';
   renderPaySummary(cid);
+}
+function payRowQtyBump(i, d, projectId, cid){
+  const row = PAY_DRAFT.rows[i]; if(!row) return;
+  const it = DB.contractor_items.find(x=>x.id===row.item_id);
+  const rem = it ? itemRemainingQty(it) : 0;
+  row.qty = Math.max(0, r2(Math.min(rem, (Number(row.qty)||0)+d)));
+  renderPayQtyRows(projectId, cid);
 }
 function removePayQtyRow(i, projectId, cid){
   PAY_DRAFT.rows.splice(i,1);
   renderPayQtyRows(projectId, cid);
 }
 function renderPayQtyRows(projectId, cid){
-  const tb = document.getElementById('payQtyRows');
-  if(!tb) return;
+  const box = document.getElementById('payQtyRows');
+  if(!box) return;
   const items = contractorItemsOf(cid);
   if(!items.length){
-    tb.innerHTML = `<tr class="empty-row"><td colspan="5">لا توجد بنود تعاقد لهذا المقاول — أضف البنود أولاً من شاشة «البنود»</td></tr>`;
+    box.innerHTML = `<div class="modal-sub" style="margin:0;">لا توجد بنود تعاقد لهذا المقاول — أضف البنود أولاً من شاشة «البنود»</div>`;
     renderPaySummary(cid);
     return;
   }
   if(!PAY_DRAFT.rows.length) PAY_DRAFT.rows.push({item_id:'', qty:0, unit_price:0});
-  tb.innerHTML = PAY_DRAFT.rows.map((r,i)=>{
+  box.innerHTML = PAY_DRAFT.rows.map((r,i)=>{
     const it = items.find(x=>x.id===r.item_id);
     const rem = it ? itemRemainingQty(it) : 0;
-    return `<tr>
-      <td><select onchange="payRowItem(${i},this.value,'${projectId}','${cid}')" style="min-width:160px;">
-        <option value="">— اختر البند —</option>
-        ${items.map(x=>{
-          const xr = itemRemainingQty(x);
-          const sel = x.id===r.item_id;
-          if(!sel && xr<=0) return '';
-          return `<option value="${x.id}" ${sel?'selected':''}>${esc(x.name)} — متبقي ${fmt(xr)} ${esc(x.unit||'م²')}</option>`;
-        }).join('')}
-      </select></td>
-      <td><input type="number" step="0.001" min="0" value="${r.qty||''}" oninput="payRowQty(${i},this.value,'${projectId}','${cid}',this)" style="width:110px;"${it?` max="${rem}"`:''}></td>
-      <td class="mono">${it?fmt(r.unit_price):'—'}</td>
-      <td class="mono">${it?fmt((Number(r.qty)||0)*(Number(r.unit_price)||0)):'—'}</td>
-      <td><button class="icon-btn" type="button" onclick="removePayQtyRow(${i},'${projectId}','${cid}')" title="حذف السطر">${icon('trash')}</button></td>
-    </tr>`;
+    return `<div class="pay-qty-card">
+      <div class="pay-qty-top">
+        <select onchange="payRowItem(${i},this.value,'${projectId}','${cid}')">
+          <option value="">— اختر البند —</option>
+          ${items.map(x=>{
+            const xr = itemRemainingQty(x);
+            const sel = x.id===r.item_id;
+            if(!sel && xr<=0) return '';
+            return `<option value="${x.id}" ${sel?'selected':''}>${esc(x.name)} — متبقي ${fmt(xr)} ${esc(x.unit||'م²')}</option>`;
+          }).join('')}
+        </select>
+        <button class="pay-qty-del" type="button" onclick="removePayQtyRow(${i},'${projectId}','${cid}')" title="حذف السطر">${icon('trash')}</button>
+      </div>
+      <div class="pay-qty-bot">
+        <div class="pay-qty-step">
+          <button type="button" onclick="payRowQtyBump(${i},-1,'${projectId}','${cid}')" title="إنقاص الكمية">−</button>
+          <input type="number" step="0.001" min="0" value="${r.qty||''}" oninput="payRowQty(${i},this.value,'${cid}')"${it?` max="${rem}"`:''}>
+          <button type="button" onclick="payRowQtyBump(${i},1,'${projectId}','${cid}')" title="زيادة الكمية">+</button>
+        </div>
+        <div class="pay-qty-chip"><span>سعر الوحدة</span><b>${it?fmt(r.unit_price):'—'}</b></div>
+        <div class="pay-qty-chip total"><span>الإجمالي</span><b id="payRowTot${i}">${it?fmt(r2((Number(r.qty)||0)*(Number(r.unit_price)||0))):'—'}</b></div>
+      </div>
+    </div>`;
   }).join('');
   renderPaySummary(cid);
 }
