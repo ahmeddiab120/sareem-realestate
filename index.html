@@ -5332,7 +5332,7 @@ function printContractorStatement(projectId, cid){
       ${pays.length ? `
       <div class="table-scroll">
       <table class="po-doc-table">
-        <thead><tr><th>م</th><th>التاريخ</th><th>النوع</th><th>البيان</th><th>الإجمالي</th><th>خصم مقدمة</th><th>محتجز</th><th>خصم يدوي</th><th>الصافي</th><th>الضريبة</th><th>شامل الضريبة</th></tr></thead>
+        <thead><tr><th>م</th><th>التاريخ</th><th>النوع</th><th>وصف الدفعة</th><th>الإجمالي</th><th>خصم مقدمة</th><th>محتجز</th><th>خصم يدوي</th><th>الصافي</th><th>الضريبة</th><th>شامل الضريبة</th></tr></thead>
         <tbody>
           ${pays.map((p,i)=>{
             const pv = paymentVat(p);
