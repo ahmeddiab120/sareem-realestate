@@ -4738,7 +4738,7 @@ function openContractorPayments(projectId, cid){
     <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
       ${can('edit_quantities')?`
         <button class="btn sm" onclick="openPaymentForm('${projectId}','${cid}')">+ مستخلص جديد</button>
-        <button class="btn sm secondary" onclick="openReleaseForm('${projectId}','${cid}')">إفراج محتجز</button>
+        <button class="btn sm secondary" onclick="openReleaseForm('${projectId}','${cid}')">إفراج محتجز / خصومات</button>
         <button class="btn sm ghost" onclick="openContractorSchedule('${projectId}','${cid}')">جدول الدفعات</button>
         <button class="btn sm ghost" onclick="openContractorItems('${projectId}','${cid}')">البنود</button>
       `:''}
@@ -5069,13 +5069,20 @@ function openReleaseForm(projectId, cid){
   const c = DB.project_contractors.find(x=>x.id===cid && x.project_id===projectId);
   if(!c) return;
   const pos = contractorPosition(c);
-  if(pos.retentionBal<=0){ toast('لا يوجد رصيد محتجز للإفراج'); return; }
+  if(pos.retentionBal<=0 && pos.manualDeds<=0){ toast('لا يوجد رصيد محتجز أو خصومات يدوية للإفراج'); return; }
   openModal(`
-    <h3>إفراج محتجز — ${esc(c.name)}</h3>
+    <h3>إفراج محتجز / رد خصومات — ${esc(c.name)}</h3>
     <div class="form-grid">
-      <div class="field full"><div class="modal-sub" style="margin:0;">رصيد المحتجز المتاح: <b>${fmt(pos.retentionBal)}</b></div></div>
-      <div class="field"><label>مبلغ الإفراج*</label><input id="rel_amount" type="number" step="0.01" min="0" max="${pos.retentionBal}" value="${pos.retentionBal}"></div>
+      <div class="field full"><div class="modal-sub" style="margin:0;">
+        رصيد المحتجز المتاح: <b>${fmt(pos.retentionBal)}</b>
+        ${pos.manualDeds>0?` &nbsp;|&nbsp; خصومات يدوية قابلة للرد: <b>${fmt(pos.manualDeds)}</b>`:''}
+      </div></div>
+      <div class="field"><label>مبلغ إفراج المحتجز</label><input id="rel_amount" type="number" step="0.01" min="0" max="${Math.max(0,pos.retentionBal)}" value="${pos.retentionBal>0?pos.retentionBal:0}" ${pos.retentionBal<=0?'disabled':''}></div>
       <div class="field"><label>التاريخ</label><input id="rel_date" type="date" value="${todayStr()}"></div>
+      ${pos.manualDeds>0?`
+        <div class="field"><label>مبلغ رد الخصم اليدوي</label><input id="rel_manual" type="number" step="0.01" min="0" max="${pos.manualDeds}" value="0"></div>
+        <div class="field"><label>سبب رد الخصم اليدوي*</label><input id="rel_manual_reason" placeholder="مطلوب عند وجود رد خصم"></div>
+      `:''}
       <div class="field full"><label>البيان</label><input id="rel_desc" placeholder="مثال: إفراج عند التسليم"></div>
     </div>
     <div class="modal-actions">
@@ -5089,15 +5096,23 @@ async function saveRelease(projectId, cid){
   const c = DB.project_contractors.find(x=>x.id===cid && x.project_id===projectId);
   if(!c){ toast('المقاول غير موجود'); return; }
   const pos = contractorPosition(c);
-  const amt = r2(Number(document.getElementById('rel_amount').value)||0);
-  if(amt<=0){ toast('اكتب مبلغ الإفراج'); return; }
-  if(amt > pos.retentionBal + 1e-9){ toast(`رصيد المحتجز المتاح هو ${fmt(pos.retentionBal)} فقط`); return; }
+  const retAmt = r2(Number((document.getElementById('rel_amount')||{}).value)||0);
+  const manAmt = r2(Number((document.getElementById('rel_manual')||{}).value)||0);
+  const manReason = ((document.getElementById('rel_manual_reason')||{}).value||'').trim();
+  if(retAmt<0 || manAmt<0){ toast('المبالغ يجب أن تكون موجبة'); return; }
+  if(retAmt<=0 && manAmt<=0){ toast('اكتب مبلغ الإفراج أو مبلغ رد الخصم'); return; }
+  if(retAmt > pos.retentionBal + 1e-9){ toast(`رصيد المحتجز المتاح هو ${fmt(pos.retentionBal)} فقط`); return; }
+  if(manAmt > pos.manualDeds + 1e-9){ toast(`رصيد الخصومات اليدوية المتاح هو ${fmt(pos.manualDeds)} فقط`); return; }
+  if(manAmt>0 && !manReason){ toast('اكتب سبب رد الخصم اليدوي'); return; }
+  const net = r2(retAmt + manAmt);
   const pay = {
     id: uid('MX'), contractor_id: cid, project_id: projectId, kind:'release', schedule_id: null,
     pdate: document.getElementById('rel_date').value || todayStr(),
     description: document.getElementById('rel_desc').value.trim(),
-    gross: amt, advance_ded:0, retention_ded:0, manual_ded:0, manual_ded_reason:'',
-    net: amt, vat_pct:0, vat_amount:0, total_with_vat: amt,
+    gross: retAmt, advance_ded:0, retention_ded:0,
+    manual_ded: manAmt>0 ? -manAmt : 0,
+    manual_ded_reason: manAmt>0 ? manReason : '',
+    net, vat_pct:0, vat_amount:0, total_with_vat: net,
     skip_retention:false, skip_advance:false, completion_pct:null
   };
   DB.contractor_payments.push(pay);
@@ -5142,7 +5157,10 @@ function openPaymentDetails(payId){
         <div class="row total"><span>صافي المستحق</span><b class="mono">${fmt(p.net)}</b></div>
         ${paymentVat(p).amt?`<div class="row vat"><span>ضريبة القيمة المضافة (${fmt(paymentVat(p).pct)}%)</span><b class="mono">${fmt(paymentVat(p).amt)}</b></div>
         <div class="row total"><span>الإجمالي شامل الضريبة</span><b class="mono">${fmt(paymentVat(p).total)}</b></div>`:''}
-      `:`<div class="row total"><span>الصافي</span><b class="mono">${fmt(p.net)}</b></div>`}
+      `:`${p.kind==='release' && Number(p.manual_ded)<0 ? `
+        ${Number(p.gross)?`<div class="row"><span>إفراج محتجز</span><b class="mono">${fmt(p.gross)}</b></div>`:''}
+        <div class="row"><span>رد خصم يدوي${p.manual_ded_reason?' — '+esc(p.manual_ded_reason):''}</span><b class="mono">${fmt(-Number(p.manual_ded))}</b></div>
+      `:''}<div class="row total"><span>الصافي</span><b class="mono">${fmt(p.net)}</b></div>`}
     </div>
     <div class="modal-actions">
       <button class="btn ghost" onclick="printPayment('${payId}')">${icon('print')} طباعة</button>
@@ -5227,6 +5245,10 @@ function printPayment(payId){
       tot.push(`<div class="row grand"><span>الإجمالي شامل الضريبة</span><span class="mono">${fmt(paymentVat(p).total)} ر.س</span></div>`);
     }
   } else {
+    if(p.kind==='release' && N(p.manual_ded)<0){
+      if(N(p.gross)) tot.push(`<div class="row"><span>إفراج محتجز</span><span class="mono">${fmt(p.gross)} ر.س</span></div>`);
+      tot.push(`<div class="row"><span>رد خصم يدوي${p.manual_ded_reason?' — '+esc(p.manual_ded_reason):''}</span><span class="mono">${fmt(-N(p.manual_ded))} ر.س</span></div>`);
+    }
     tot.push(`<div class="row grand"><span>المبلغ المصروف</span><span class="mono">${fmt(p.net)} ر.س</span></div>`);
   }
 
