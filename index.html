@@ -5383,6 +5383,42 @@ function printContractorStatement(projectId, cid){
       </table>
       </div>` : `<div style="margin:4px 0 8px;">لا توجد مستخلصات مصروفة بعد</div>`}`;
 
+  // ---- جدول تفاصيل الخصومات اليدوية (يظهر فقط عند وجود خصومات أو رد خصومات) ----
+  const dedRows = pays.filter(p=>N(p.manual_ded)!==0);
+  const dedAdded = dedRows.filter(p=>N(p.manual_ded)>0).reduce((s,p)=>s+N(p.manual_ded),0);
+  const dedRefunded = dedRows.filter(p=>N(p.manual_ded)<0).reduce((s,p)=>s+(-N(p.manual_ded)),0);
+  const manualDedTbl = dedRows.length ? `
+      <div class="po-doc-sec">تفاصيل الخصومات اليدوية</div>
+      <div class="table-scroll">
+      <table class="po-doc-table">
+        <thead><tr><th>م</th><th>التاريخ</th><th>المستخلص / البيان</th><th>النوع</th><th>المبلغ</th><th>سبب الخصم / الرد</th></tr></thead>
+        <tbody>
+          ${dedRows.map((p,i)=>{
+            const payDesc = paymentScheduleIds(p).map(id=>{
+              const s = allSched.find(x=>x.id===id);
+              return s&&s.description?s.description:'';
+            }).filter(Boolean).join(' + ') || p.description || (PAY_KINDS[p.kind]||p.kind);
+            const v = N(p.manual_ded);
+            return `<tr>
+              <td>${i+1}</td>
+              <td>${esc(p.pdate||'—')}</td>
+              <td>${esc(payDesc)}</td>
+              <td>${v>0?'خصم يدوي':'رد خصم يدوي'}</td>
+              <td class="mono">${fmt(Math.abs(v))}</td>
+              <td>${p.manual_ded_reason?esc(p.manual_ded_reason):'—'}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+      </div>
+      <div class="po-doc-totals">
+        ${dedRefunded?`
+          <div class="row"><span>إجمالي الخصومات اليدوية</span><span class="mono">${fmt(dedAdded)} ر.س</span></div>
+          <div class="row"><span>إجمالي ما تم ردّه</span><span class="mono">${fmt(dedRefunded)} ر.س</span></div>
+        `:''}
+        <div class="row grand"><span>صافي الخصومات اليدوية</span><span class="mono">${fmt(pos.manualDeds)} ر.س</span></div>
+      </div>` : '';
+
   document.getElementById('printArea').innerHTML = `
     <div class="po-doc">
       <div class="po-doc-head">
@@ -5421,6 +5457,8 @@ function printContractorStatement(projectId, cid){
       ${schedTbl}
 
       ${paysTbl}
+
+      ${manualDedTbl}
 
       <div class="po-doc-sec">ملخص الموقف المالي</div>
       <div class="po-doc-totals">
