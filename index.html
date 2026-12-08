@@ -5103,7 +5103,7 @@ async function savePayment(projectId, cid){
   const reason = reasonEl ? reasonEl.value.trim() : '';
   if(manual>0 && !reason){ toast('اكتب سبب الخصم اليدوي'); return; }
   const advBal = pos.advanceBal + (ep ? (Number(ep.advance_ded)||0) : 0);
-  const figs = computePaymentFigures({kind, gross, advanceBal, advancePct:c.advance_recovery_pct, advanceAmount:c.advance_amount, retentionPct:c.retention_pct, vatPct:c.vat_pct, skipRetention:PAY_DRAFT.skipRetention, skipAdvance:PAY_DRAFT.skipAdvance, manualDed:manual});
+  const figs = computePaymentFigures({kind, gross, advanceBal:advBal, advancePct:c.advance_recovery_pct, advanceAmount:c.advance_amount, retentionPct:c.retention_pct, vatPct:c.vat_pct, skipRetention:PAY_DRAFT.skipRetention, skipAdvance:PAY_DRAFT.skipAdvance, manualDed:manual});
   const compEl = document.getElementById('pay_completion');
   const compVal = compEl && compEl.value!=='' ? Math.min(100, Math.max(0, Number(compEl.value)||0)) : null;
   const pay = {
