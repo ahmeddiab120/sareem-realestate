@@ -5052,6 +5052,7 @@ function renderPaySummary(cid){
   box.innerHTML = html;
 }
 async function savePayment(projectId, cid){
+  try{
   const isEdit = !!(PAY_DRAFT && PAY_DRAFT.editId);
   if(isEdit){ if(CURRENT_ROLE!=='admin'){ toast('التعديل متاح للأدمن فقط'); return; } }
   else if(denyIf('edit_quantities')) return;
@@ -5151,6 +5152,7 @@ async function savePayment(projectId, cid){
   toast(ep?'تم تعديل المستخلص':'تم حفظ المستخلص');
   renderCosting();
   if(ep) openContractorPayments(projectId, cid);
+  }catch(err){ console.error('savePayment failed', err); toast('خطأ أثناء الحفظ: ' + (err && err.message ? err.message : err)); }
 }
 function openReleaseForm(projectId, cid, editPayId){
   if(editPayId){ if(CURRENT_ROLE!=='admin'){ toast('التعديل متاح للأدمن فقط'); return; } }
@@ -5187,6 +5189,7 @@ function openReleaseForm(projectId, cid, editPayId){
   `);
 }
 async function saveRelease(projectId, cid, editPayId){
+  try{
   if(editPayId){ if(CURRENT_ROLE!=='admin'){ toast('التعديل متاح للأدمن فقط'); return; } }
   else if(denyIf('edit_quantities')) return;
   const c = DB.project_contractors.find(x=>x.id===cid && x.project_id===projectId);
@@ -5232,6 +5235,7 @@ async function saveRelease(projectId, cid, editPayId){
   toast(ep?'تم تعديل الإفراج':'تم حفظ الإفراج');
   renderCosting();
   openContractorPayments(projectId, cid);
+  }catch(err){ console.error('saveRelease failed', err); toast('خطأ أثناء الحفظ: ' + (err && err.message ? err.message : err)); }
 }
 function openPaymentDetails(payId){
   const p = DB.contractor_payments.find(x=>x.id===payId);
