@@ -4754,7 +4754,7 @@ function openContractorPayments(projectId, cid){
             return s&&s.description?s.description:'';
           }).filter(Boolean).join(' + ') || p.description;
           return `<tr>
-          <td class="mono">${esc(p.pdate||'')}</td>
+          <td class="mono" style="white-space:nowrap;">${esc(p.pdate||'')}</td>
           <td>${esc(PAY_KINDS[p.kind]||p.kind)}</td>
           <td>${payDesc? esc(payDesc):'—'}${p.skip_retention?' <span class="small-muted">(بدون محتجز)</span>':''}${p.skip_advance?' <span class="small-muted">(بدون استرداد الدفعة المقدمة)</span>':''}</td>
           <td class="mono">${fmt(p.gross)}</td>
