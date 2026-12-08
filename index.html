@@ -4768,6 +4768,7 @@ function openContractorPayments(projectId, cid){
           <td style="white-space:nowrap;">
             <button class="icon-btn" onclick="openPaymentDetails('${p.id}')" title="التفاصيل">${icon('eye')}</button>
             <button class="icon-btn" onclick="printPayment('${p.id}')" title="طباعة / تصدير PDF">${icon('print')}</button>
+            ${CURRENT_ROLE==='admin'?`<button class="icon-btn" onclick="openEditPayment('${projectId}','${cid}','${p.id}')" title="تعديل (أدمن فقط)">${icon('edit')}</button>`:''}
             <button class="icon-btn" onclick="deletePayment('${projectId}','${cid}','${p.id}')" title="حذف">${icon('trash')}</button>
           </td>
         </tr>`; }).join('') : `<tr class="empty-row"><td colspan="12">لا توجد مستخلصات بعد</td></tr>`}
@@ -4779,21 +4780,88 @@ function openContractorPayments(projectId, cid){
     </div>
   `, true);
 }
-function openPaymentForm(projectId, cid){
-  if(denyIf('edit_quantities')) return;
+function openEditPayment(projectId, cid, payId){
+  if(CURRENT_ROLE!=='admin'){ toast('التعديل متاح للأدمن فقط'); return; }
+  const p = DB.contractor_payments.find(x=>x.id===payId && x.contractor_id===cid && x.project_id===projectId);
+  if(!p) return;
+  if(p.kind==='release'){ openReleaseForm(projectId, cid, payId); return; }
+  if(p.kind==='advance'){
+    openModal(`
+      <h3>تعديل الدفعة المقدمة</h3>
+      <div class="form-grid">
+        <div class="field"><label>التاريخ</label><input id="adv_edit_date" type="date" value="${esc(p.pdate||todayStr())}"></div>
+        <div class="field"><label>المبلغ*</label><input id="adv_edit_amt" type="number" step="0.01" min="0" value="${Number(p.gross)||0}"></div>
+        <div class="field full"><label>البيان</label><input id="adv_edit_desc" value="${esc(p.description||'')}"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" onclick="saveAdvanceEdit('${projectId}','${cid}','${payId}')">حفظ التعديل</button>
+        <button class="btn ghost" onclick="openContractorPayments('${projectId}','${cid}')">رجوع</button>
+      </div>
+    `);
+    return;
+  }
+  openPaymentForm(projectId, cid, payId);
+}
+async function saveAdvanceEdit(projectId, cid, payId){
+  if(CURRENT_ROLE!=='admin'){ toast('التعديل متاح للأدمن فقط'); return; }
+  const idx = DB.contractor_payments.findIndex(x=>x.id===payId);
+  if(idx<0) return;
+  const amt = r2(Number(document.getElementById('adv_edit_amt').value)||0);
+  if(amt<=0){ toast('اكتب مبلغاً صحيحاً'); return; }
+  const prev = DB.contractor_payments[idx];
+  DB.contractor_payments[idx] = {
+    ...prev,
+    pdate: document.getElementById('adv_edit_date').value || prev.pdate || todayStr(),
+    description: document.getElementById('adv_edit_desc').value.trim(),
+    gross: amt, net: amt, total_with_vat: amt
+  };
+  try{
+    await saveKey('contractor_payments', DB.contractor_payments);
+  }catch(err){
+    DB.contractor_payments[idx] = prev;
+    if(!err || !err.conflict) toast('تعذر الحفظ');
+    renderCosting();
+    return;
+  }
+  closeModal();
+  toast('تم تعديل الدفعة');
+  renderCosting();
+  openContractorPayments(projectId, cid);
+}
+function editPaymentScheduleIds(){
+  if(!PAY_DRAFT || !PAY_DRAFT.editId) return [];
+  const p = DB.contractor_payments.find(x=>x.id===PAY_DRAFT.editId);
+  return p ? paymentScheduleIds(p) : [];
+}
+function editItemCredit(itemId){
+  if(!PAY_DRAFT || !PAY_DRAFT.editId) return 0;
+  return (DB.payment_qty_rows||[]).filter(r=>r.payment_id===PAY_DRAFT.editId && r.item_id===itemId).reduce((s,r)=>s+(Number(r.qty)||0),0);
+}
+function openPaymentForm(projectId, cid, editPayId){
+  if(editPayId){ if(CURRENT_ROLE!=='admin'){ toast('التعديل متاح للأدمن فقط'); return; } }
+  else if(denyIf('edit_quantities')) return;
   const c = DB.project_contractors.find(x=>x.id===cid && x.project_id===projectId);
   if(!c) return;
-  PAY_DRAFT = {kind:'installment', scheduleIds:[], rows:[], skipRetention:false, skipAdvance:false};
+  const ep = editPayId ? DB.contractor_payments.find(x=>x.id===editPayId && x.contractor_id===cid) : null;
+  if(editPayId && !ep) return;
+  PAY_DRAFT = ep ? {
+    editId: ep.id,
+    kind: ep.kind==='qty' ? 'qty' : 'installment',
+    scheduleIds: paymentScheduleIds(ep),
+    rows: (DB.payment_qty_rows||[]).filter(r=>r.payment_id===ep.id).map(r=>({item_id:r.item_id, qty:Number(r.qty)||0, unit_price:Number(r.unit_price)||0})),
+    skipRetention: !!ep.skip_retention,
+    skipAdvance: !!ep.skip_advance
+  } : {kind:'installment', scheduleIds:[], rows:[], skipRetention:false, skipAdvance:false};
   openModal(`
-    <h3>مستخلص جديد — ${esc(c.name)}</h3>
+    <h3>${ep?'تعديل مستخلص':'مستخلص جديد'} — ${esc(c.name)}</h3>
     <div class="kind-pick">
-      <button type="button" id="kindOptInstallment" class="kind-opt active" onclick="PAY_DRAFT.kind='installment'; renderPaySections('${projectId}','${cid}')"><b>مستخلص دفعات</b><span>دفعة من جدول الدفعات التعاقدية</span></button>
-      <button type="button" id="kindOptQty" class="kind-opt" onclick="PAY_DRAFT.kind='qty'; renderPaySections('${projectId}','${cid}')"><b>مستخلص تشطيب</b><span>بكميات بنود التعاقد</span></button>
+      <button type="button" id="kindOptInstallment" class="kind-opt ${PAY_DRAFT.kind==='installment'?'active':''}" onclick="PAY_DRAFT.kind='installment'; renderPaySections('${projectId}','${cid}')"><b>مستخلص دفعات</b><span>دفعة من جدول الدفعات التعاقدية</span></button>
+      <button type="button" id="kindOptQty" class="kind-opt ${PAY_DRAFT.kind==='qty'?'active':''}" onclick="PAY_DRAFT.kind='qty'; renderPaySections('${projectId}','${cid}')"><b>مستخلص تشطيب</b><span>بكميات بنود التعاقد</span></button>
     </div>
     <div class="form-grid">
-      <div class="field"><label>التاريخ</label><input id="pay_date" type="date" value="${todayStr()}"></div>
-      <div class="field"><label>نسبة الإنجاز بعده % (اختياري)</label><input id="pay_completion" type="number" step="0.01" min="0" max="100"></div>
-      <div class="field full"><label>البيان / الوصف</label><input id="pay_desc"></div>
+      <div class="field"><label>التاريخ</label><input id="pay_date" type="date" value="${esc(ep?ep.pdate:todayStr())}"></div>
+      <div class="field"><label>نسبة الإنجاز بعده % (اختياري)</label><input id="pay_completion" type="number" step="0.01" min="0" max="100" value="${ep&&ep.completion_pct!=null?esc(ep.completion_pct):''}"></div>
+      <div class="field full"><label>البيان / الوصف</label><input id="pay_desc" value="${esc(ep?(ep.description||''):'')}"></div>
     </div>
     <div id="paySecInstallment" class="form-grid" style="margin:10px 0;">
       <div class="field full"><label>الدفعات المستحقة (واحدة أو أكثر)</label>
@@ -4811,15 +4879,15 @@ function openPaymentForm(projectId, cid){
     </div>
     <div class="form-grid">
       <div class="field full" style="display:flex;gap:18px;flex-wrap:wrap;">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input id="pay_skip_ret" type="checkbox" style="width:18px;height:18px;" onchange="PAY_DRAFT.skipRetention=this.checked; renderPaySummary('${cid}')"> المستخلص بدون خصم محتجز</label>
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input id="pay_skip_adv" type="checkbox" style="width:18px;height:18px;" onchange="PAY_DRAFT.skipAdvance=this.checked; renderPaySummary('${cid}')"> المستخلص بدون استرداد الدفعة المقدمة</label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input id="pay_skip_ret" type="checkbox" style="width:18px;height:18px;" ${PAY_DRAFT.skipRetention?'checked':''} onchange="PAY_DRAFT.skipRetention=this.checked; renderPaySummary('${cid}')"> المستخلص بدون خصم محتجز</label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input id="pay_skip_adv" type="checkbox" style="width:18px;height:18px;" ${PAY_DRAFT.skipAdvance?'checked':''} onchange="PAY_DRAFT.skipAdvance=this.checked; renderPaySummary('${cid}')"> المستخلص بدون استرداد الدفعة المقدمة</label>
       </div>
-      <div class="field"><label>خصم يدوي</label><input id="pay_manual" type="number" step="0.01" min="0" oninput="renderPaySummary('${cid}')"></div>
-      <div class="field"><label>سبب الخصم اليدوي*</label><input id="pay_manual_reason" placeholder="مطلوب عند وجود خصم"></div>
+      <div class="field"><label>خصم يدوي</label><input id="pay_manual" type="number" step="0.01" min="0" value="${ep&&Number(ep.manual_ded)>0?Number(ep.manual_ded):''}" oninput="renderPaySummary('${cid}')"></div>
+      <div class="field"><label>سبب الخصم اليدوي*</label><input id="pay_manual_reason" placeholder="مطلوب عند وجود خصم" value="${esc(ep?(ep.manual_ded_reason||''):'')}"></div>
     </div>
     <div class="pay-sum" id="paySummary"></div>
     <div class="modal-actions">
-      <button class="btn" onclick="savePayment('${projectId}','${cid}')">حفظ المستخلص</button>
+      <button class="btn" onclick="savePayment('${projectId}','${cid}')">${ep?'حفظ التعديل':'حفظ المستخلص'}</button>
       <button class="btn ghost" onclick="openContractorPayments('${projectId}','${cid}')">رجوع</button>
     </div>
   `, true);
@@ -4841,7 +4909,8 @@ function renderSchedulePicker(cid){
   const box = document.getElementById('pay_schedule_rows');
   const hint = document.getElementById('payScheduleHint');
   if(!box) return;
-  const rows = contractorScheduleOf(cid).filter(s=>!scheduleIsPaid(s.id));
+  const editIds = editPaymentScheduleIds();
+  const rows = contractorScheduleOf(cid).filter(s=>!scheduleIsPaid(s.id) || editIds.includes(s.id));
   if(!rows.length){
     box.innerHTML = '';
     if(hint) hint.style.display = '';
@@ -4901,7 +4970,7 @@ function payRowQty(i, val, cid){
 function payRowQtyBump(i, d, projectId, cid){
   const row = PAY_DRAFT.rows[i]; if(!row) return;
   const it = DB.contractor_items.find(x=>x.id===row.item_id);
-  const rem = it ? itemRemainingQty(it) : 0;
+  const rem = it ? (itemRemainingQty(it) + editItemCredit(it.id)) : 0;
   row.qty = Math.max(0, r2(Math.min(rem, (Number(row.qty)||0)+d)));
   renderPayQtyRows(projectId, cid);
 }
@@ -4921,13 +4990,13 @@ function renderPayQtyRows(projectId, cid){
   if(!PAY_DRAFT.rows.length) PAY_DRAFT.rows.push({item_id:'', qty:0, unit_price:0});
   box.innerHTML = PAY_DRAFT.rows.map((r,i)=>{
     const it = items.find(x=>x.id===r.item_id);
-    const rem = it ? itemRemainingQty(it) : 0;
+    const rem = it ? (itemRemainingQty(it) + editItemCredit(it.id)) : 0;
     return `<div class="pay-qty-card">
       <div class="pay-qty-top">
         <select onchange="payRowItem(${i},this.value,'${projectId}','${cid}')">
           <option value="">— اختر البند —</option>
           ${items.map(x=>{
-            const xr = itemRemainingQty(x);
+            const xr = itemRemainingQty(x) + editItemCredit(x.id);
             const sel = x.id===r.item_id;
             if(!sel && xr<=0) return '';
             return `<option value="${x.id}" ${sel?'selected':''}>${esc(x.name)} — متبقي ${fmt(xr)} ${esc(x.unit||'م²')}</option>`;
@@ -4964,10 +5033,12 @@ function renderPaySummary(cid){
   const c = DB.project_contractors.find(x=>x.id===cid);
   if(!c){ box.innerHTML=''; return; }
   const pos = contractorPosition(c);
+  const ep = PAY_DRAFT.editId ? DB.contractor_payments.find(x=>x.id===PAY_DRAFT.editId) : null;
+  const advBal = pos.advanceBal + (ep ? (Number(ep.advance_ded)||0) : 0);
   const manualEl = document.getElementById('pay_manual');
   const manual = manualEl ? (Number(manualEl.value)||0) : 0;
   const gross = draftGross(cid);
-  const figs = computePaymentFigures({kind:PAY_DRAFT.kind, gross, advanceBal:pos.advanceBal, advancePct:c.advance_recovery_pct, advanceAmount:c.advance_amount, retentionPct:c.retention_pct, vatPct:c.vat_pct, skipRetention:PAY_DRAFT.skipRetention, skipAdvance:PAY_DRAFT.skipAdvance, manualDed:manual});
+  const figs = computePaymentFigures({kind:PAY_DRAFT.kind, gross, advanceBal:advBal, advancePct:c.advance_recovery_pct, advanceAmount:c.advance_amount, retentionPct:c.retention_pct, vatPct:c.vat_pct, skipRetention:PAY_DRAFT.skipRetention, skipAdvance:PAY_DRAFT.skipAdvance, manualDed:manual});
   const rows = [[PAY_DRAFT.kind==='qty'?'قيمة الأعمال':'قيمة الدفعة', gross]];
   rows.push(['استرداد الدفعة المقدمة', -figs.advance_ded]);
   rows.push(['المحتجز', -figs.retention_ded]);
@@ -4981,11 +5052,17 @@ function renderPaySummary(cid){
   box.innerHTML = html;
 }
 async function savePayment(projectId, cid){
-  if(denyIf('edit_quantities')) return;
+  const isEdit = !!(PAY_DRAFT && PAY_DRAFT.editId);
+  if(isEdit){ if(CURRENT_ROLE!=='admin'){ toast('التعديل متاح للأدمن فقط'); return; } }
+  else if(denyIf('edit_quantities')) return;
   const c = DB.project_contractors.find(x=>x.id===cid && x.project_id===projectId);
   if(!c){ toast('المقاول غير موجود'); return; }
+  const epIdx = isEdit ? DB.contractor_payments.findIndex(x=>x.id===PAY_DRAFT.editId) : -1;
+  const ep = epIdx>=0 ? DB.contractor_payments[epIdx] : null;
+  if(isEdit && !ep){ toast('المستخلص غير موجود'); return; }
   const pos = contractorPosition(c);
   const kind = PAY_DRAFT.kind;
+  const editIds = editPaymentScheduleIds();
   let gross = 0, scheduleId = null;
   const qtyRowsOut = [];
   if(kind==='installment'){
@@ -4995,7 +5072,7 @@ async function savePayment(projectId, cid){
     const picked = contractorScheduleOf(cid).filter(x=>ids.includes(x.id));
     if(picked.length!==ids.length){ toast('إحدى الدفعات المختارة لم تعد موجودة — حدّث الجدول'); return; }
     for(const s of picked){
-      if(scheduleIsPaid(s.id)){ toast(`الدفعة «${s.description}» مصروفة بالفعل في مستخلص سابق`); return; }
+      if(scheduleIsPaid(s.id) && !editIds.includes(s.id)){ toast(`الدفعة «${s.description}» مصروفة بالفعل في مستخلص سابق`); return; }
     }
     scheduleId = ids.join(',');
     gross = picked.reduce((s,x)=>s+(Number(x.amount)||0),0);
@@ -5011,7 +5088,7 @@ async function savePayment(projectId, cid){
       seen.add(r.item_id);
       const qty = Number(r.qty)||0;
       if(qty<=0){ toast(`اكتب كمية للبند «${it.name}»`); return; }
-      const rem = itemRemainingQty(it);
+      const rem = itemRemainingQty(it) + editItemCredit(it.id);
       if(qty > rem + 1e-9){ toast(`المتبقي من البند «${it.name}» هو ${fmt(rem)} ${it.unit||'م²'} فقط`); return; }
       const price = Number(r.unit_price)||0;
       gross += qty*price;
@@ -5024,11 +5101,13 @@ async function savePayment(projectId, cid){
   const reasonEl = document.getElementById('pay_manual_reason');
   const reason = reasonEl ? reasonEl.value.trim() : '';
   if(manual>0 && !reason){ toast('اكتب سبب الخصم اليدوي'); return; }
-  const figs = computePaymentFigures({kind, gross, advanceBal:pos.advanceBal, advancePct:c.advance_recovery_pct, advanceAmount:c.advance_amount, retentionPct:c.retention_pct, vatPct:c.vat_pct, skipRetention:PAY_DRAFT.skipRetention, skipAdvance:PAY_DRAFT.skipAdvance, manualDed:manual});
+  const advBal = pos.advanceBal + (ep ? (Number(ep.advance_ded)||0) : 0);
+  const figs = computePaymentFigures({kind, gross, advanceBal, advancePct:c.advance_recovery_pct, advanceAmount:c.advance_amount, retentionPct:c.retention_pct, vatPct:c.vat_pct, skipRetention:PAY_DRAFT.skipRetention, skipAdvance:PAY_DRAFT.skipAdvance, manualDed:manual});
   const compEl = document.getElementById('pay_completion');
   const compVal = compEl && compEl.value!=='' ? Math.min(100, Math.max(0, Number(compEl.value)||0)) : null;
   const pay = {
-    id: uid('MX'), contractor_id: cid, project_id: projectId, kind, schedule_id: scheduleId,
+    ...(ep||{}),
+    id: ep ? ep.id : uid('MX'), contractor_id: cid, project_id: projectId, kind, schedule_id: scheduleId,
     pdate: document.getElementById('pay_date').value || todayStr(),
     description: document.getElementById('pay_desc').value.trim(),
     gross, advance_ded: figs.advance_ded, retention_ded: figs.retention_ded,
@@ -5037,76 +5116,99 @@ async function savePayment(projectId, cid){
     skip_retention: !!PAY_DRAFT.skipRetention, skip_advance: !!PAY_DRAFT.skipAdvance,
     completion_pct: compVal
   };
-  DB.contractor_payments.push(pay);
+  if(ep){ DB.contractor_payments[epIdx] = pay; }
+  else { DB.contractor_payments.push(pay); }
   try{
     await saveKey('contractor_payments', DB.contractor_payments);
   }catch(err){
-    if(DB.contractor_payments[DB.contractor_payments.length-1]===pay) DB.contractor_payments.pop();
+    if(ep){ DB.contractor_payments[epIdx] = ep; }
+    else if(DB.contractor_payments[DB.contractor_payments.length-1]===pay){ DB.contractor_payments.pop(); }
     if(!err || !err.conflict) toast('تعذر الحفظ');
     renderCosting();
     return;
   }
-  if(qtyRowsOut.length){
-    const rows = qtyRowsOut.map(r=>({id:uid('QR'), payment_id:pay.id, ...r}));
-    DB.payment_qty_rows.push(...rows);
-    try{
-      await saveKey('payment_qty_rows', DB.payment_qty_rows);
-    }catch(err){
-      DB.payment_qty_rows = DB.payment_qty_rows.filter(r=>!rows.includes(r));
-      if(DB.contractor_payments[DB.contractor_payments.length-1]===pay) DB.contractor_payments.pop();
-      try{ await saveKey('contractor_payments', DB.contractor_payments); }catch(e2){}
-      if(!err || !err.conflict) toast('تعذر حفظ بنود المستخلص');
-      renderCosting();
-      return;
+  const oldQtyRows = ep ? (DB.payment_qty_rows||[]).filter(r=>r.payment_id===ep.id) : [];
+  if(ep || qtyRowsOut.length){
+    const newRows = qtyRowsOut.map(r=>({id:uid('QR'), payment_id:pay.id, ...r}));
+    if(ep) DB.payment_qty_rows = DB.payment_qty_rows.filter(r=>r.payment_id!==ep.id);
+    if(newRows.length) DB.payment_qty_rows.push(...newRows);
+    if(oldQtyRows.length || newRows.length){
+      try{
+        await saveKey('payment_qty_rows', DB.payment_qty_rows);
+      }catch(err){
+        DB.payment_qty_rows = DB.payment_qty_rows.filter(r=>r.payment_id!==pay.id);
+        if(oldQtyRows.length) DB.payment_qty_rows.push(...oldQtyRows);
+        if(ep){ DB.contractor_payments[epIdx] = ep; }
+        else if(DB.contractor_payments[DB.contractor_payments.length-1]===pay){ DB.contractor_payments.pop(); }
+        try{ await saveKey('contractor_payments', DB.contractor_payments); }catch(e2){}
+        if(!err || !err.conflict) toast('تعذر حفظ بنود المستخلص');
+        renderCosting();
+        return;
+      }
     }
   }
   closeModal();
-  toast('تم حفظ المستخلص');
+  toast(ep?'تم تعديل المستخلص':'تم حفظ المستخلص');
   renderCosting();
+  if(ep) openContractorPayments(projectId, cid);
 }
-function openReleaseForm(projectId, cid){
-  if(denyIf('edit_quantities')) return;
+function openReleaseForm(projectId, cid, editPayId){
+  if(editPayId){ if(CURRENT_ROLE!=='admin'){ toast('التعديل متاح للأدمن فقط'); return; } }
+  else if(denyIf('edit_quantities')) return;
   const c = DB.project_contractors.find(x=>x.id===cid && x.project_id===projectId);
   if(!c) return;
+  const ep = editPayId ? DB.contractor_payments.find(x=>x.id===editPayId && x.contractor_id===cid) : null;
+  if(editPayId && !ep) return;
   const pos = contractorPosition(c);
-  if(pos.retentionBal<=0 && pos.manualDeds<=0){ toast('لا يوجد رصيد محتجز أو خصومات يدوية للإفراج'); return; }
+  const retBal = r2(pos.retentionBal + (ep ? (Number(ep.gross)||0) : 0));
+  const manBal = r2(pos.manualDeds + (ep && Number(ep.manual_ded)<0 ? -Number(ep.manual_ded) : 0));
+  if(!ep && retBal<=0 && manBal<=0){ toast('لا يوجد رصيد محتجز أو خصومات يدوية للإفراج'); return; }
+  const curRet = ep ? (Number(ep.gross)||0) : (retBal>0?retBal:0);
+  const curMan = ep && Number(ep.manual_ded)<0 ? -Number(ep.manual_ded) : 0;
   openModal(`
-    <h3>إفراج محتجز / رد خصومات — ${esc(c.name)}</h3>
+    <h3>${ep?'تعديل إفراج محتجز / رد خصومات':'إفراج محتجز / رد خصومات'} — ${esc(c.name)}</h3>
     <div class="form-grid">
       <div class="field full"><div class="modal-sub" style="margin:0;">
-        رصيد المحتجز المتاح: <b>${fmt(pos.retentionBal)}</b>
-        ${pos.manualDeds>0?` &nbsp;|&nbsp; خصومات يدوية قابلة للرد: <b>${fmt(pos.manualDeds)}</b>`:''}
+        رصيد المحتجز المتاح: <b>${fmt(retBal)}</b>
+        ${manBal>0?` &nbsp;|&nbsp; خصومات يدوية قابلة للرد: <b>${fmt(manBal)}</b>`:''}
       </div></div>
-      <div class="field"><label>مبلغ إفراج المحتجز</label><input id="rel_amount" type="number" step="0.01" min="0" max="${Math.max(0,pos.retentionBal)}" value="${pos.retentionBal>0?pos.retentionBal:0}" ${pos.retentionBal<=0?'disabled':''}></div>
-      <div class="field"><label>التاريخ</label><input id="rel_date" type="date" value="${todayStr()}"></div>
-      ${pos.manualDeds>0?`
-        <div class="field"><label>مبلغ رد الخصم اليدوي</label><input id="rel_manual" type="number" step="0.01" min="0" max="${pos.manualDeds}" value="0"></div>
-        <div class="field"><label>سبب رد الخصم اليدوي*</label><input id="rel_manual_reason" placeholder="مطلوب عند وجود رد خصم"></div>
+      <div class="field"><label>مبلغ إفراج المحتجز</label><input id="rel_amount" type="number" step="0.01" min="0" max="${Math.max(0,retBal)}" value="${curRet}" ${retBal<=0?'disabled':''}></div>
+      <div class="field"><label>التاريخ</label><input id="rel_date" type="date" value="${esc(ep?ep.pdate:todayStr())}"></div>
+      ${manBal>0?`
+        <div class="field"><label>مبلغ رد الخصم اليدوي</label><input id="rel_manual" type="number" step="0.01" min="0" max="${manBal}" value="${curMan}"></div>
+        <div class="field"><label>سبب رد الخصم اليدوي*</label><input id="rel_manual_reason" placeholder="مطلوب عند وجود رد خصم" value="${esc(ep?(ep.manual_ded_reason||''):'')}"></div>
       `:''}
-      <div class="field full"><label>البيان</label><input id="rel_desc" placeholder="مثال: إفراج عند التسليم"></div>
+      <div class="field full"><label>البيان</label><input id="rel_desc" placeholder="مثال: إفراج عند التسليم" value="${esc(ep?(ep.description||''):'')}"></div>
     </div>
     <div class="modal-actions">
-      <button class="btn" onclick="saveRelease('${projectId}','${cid}')">حفظ الإفراج</button>
+      <button class="btn" onclick="saveRelease('${projectId}','${cid}'${ep?`,'${ep.id}'`:''})">${ep?'حفظ التعديل':'حفظ الإفراج'}</button>
       <button class="btn ghost" onclick="openContractorPayments('${projectId}','${cid}')">رجوع</button>
     </div>
   `);
 }
-async function saveRelease(projectId, cid){
-  if(denyIf('edit_quantities')) return;
+async function saveRelease(projectId, cid, editPayId){
+  if(editPayId){ if(CURRENT_ROLE!=='admin'){ toast('التعديل متاح للأدمن فقط'); return; } }
+  else if(denyIf('edit_quantities')) return;
   const c = DB.project_contractors.find(x=>x.id===cid && x.project_id===projectId);
   if(!c){ toast('المقاول غير موجود'); return; }
+  const epIdx = editPayId ? DB.contractor_payments.findIndex(x=>x.id===editPayId) : -1;
+  const ep = epIdx>=0 ? DB.contractor_payments[epIdx] : null;
+  if(editPayId && !ep){ toast('المستخلص غير موجود'); return; }
   const pos = contractorPosition(c);
+  const retBal = r2(pos.retentionBal + (ep ? (Number(ep.gross)||0) : 0));
+  const manBal = r2(pos.manualDeds + (ep && Number(ep.manual_ded)<0 ? -Number(ep.manual_ded) : 0));
   const retAmt = r2(Number((document.getElementById('rel_amount')||{}).value)||0);
   const manAmt = r2(Number((document.getElementById('rel_manual')||{}).value)||0);
   const manReason = ((document.getElementById('rel_manual_reason')||{}).value||'').trim();
   if(retAmt<0 || manAmt<0){ toast('المبالغ يجب أن تكون موجبة'); return; }
   if(retAmt<=0 && manAmt<=0){ toast('اكتب مبلغ الإفراج أو مبلغ رد الخصم'); return; }
-  if(retAmt > pos.retentionBal + 1e-9){ toast(`رصيد المحتجز المتاح هو ${fmt(pos.retentionBal)} فقط`); return; }
-  if(manAmt > pos.manualDeds + 1e-9){ toast(`رصيد الخصومات اليدوية المتاح هو ${fmt(pos.manualDeds)} فقط`); return; }
+  if(retAmt > retBal + 1e-9){ toast(`رصيد المحتجز المتاح هو ${fmt(retBal)} فقط`); return; }
+  if(manAmt > manBal + 1e-9){ toast(`رصيد الخصومات اليدوية المتاح هو ${fmt(manBal)} فقط`); return; }
   if(manAmt>0 && !manReason){ toast('اكتب سبب رد الخصم اليدوي'); return; }
   const net = r2(retAmt + manAmt);
   const pay = {
-    id: uid('MX'), contractor_id: cid, project_id: projectId, kind:'release', schedule_id: null,
+    ...(ep||{}),
+    id: ep ? ep.id : uid('MX'), contractor_id: cid, project_id: projectId, kind:'release', schedule_id: null,
     pdate: document.getElementById('rel_date').value || todayStr(),
     description: document.getElementById('rel_desc').value.trim(),
     gross: retAmt, advance_ded:0, retention_ded:0,
@@ -5115,17 +5217,19 @@ async function saveRelease(projectId, cid){
     net, vat_pct:0, vat_amount:0, total_with_vat: net,
     skip_retention:false, skip_advance:false, completion_pct:null
   };
-  DB.contractor_payments.push(pay);
+  if(ep){ DB.contractor_payments[epIdx] = pay; }
+  else { DB.contractor_payments.push(pay); }
   try{
     await saveKey('contractor_payments', DB.contractor_payments);
   }catch(err){
-    if(DB.contractor_payments[DB.contractor_payments.length-1]===pay) DB.contractor_payments.pop();
+    if(ep){ DB.contractor_payments[epIdx] = ep; }
+    else if(DB.contractor_payments[DB.contractor_payments.length-1]===pay){ DB.contractor_payments.pop(); }
     if(!err || !err.conflict) toast('تعذر الحفظ');
     renderCosting();
     return;
   }
   closeModal();
-  toast('تم حفظ الإفراج');
+  toast(ep?'تم تعديل الإفراج':'تم حفظ الإفراج');
   renderCosting();
   openContractorPayments(projectId, cid);
 }
