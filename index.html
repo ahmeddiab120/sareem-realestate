@@ -7911,6 +7911,32 @@ function unplannedPurchaseRows(opts){
   });
   return out;
 }
+var UNPL_SELECTED = new Set();
+var UNPL_LAST_ROWS = [];
+var UNPL_BULK_DRAFT = [];
+function toggleUnplannedSel(key, checked){
+  if(checked) UNPL_SELECTED.add(key); else UNPL_SELECTED.delete(key);
+  updateUnplannedBulkBar();
+}
+function toggleAllUnplanned(checked){
+  if(checked) UNPL_LAST_ROWS.forEach(r=>UNPL_SELECTED.add(r.project.id+'::'+r.material.id));
+  else UNPL_SELECTED.clear();
+  document.querySelectorAll('#unplannedTable .unpl-chk').forEach(cb=>{ cb.checked = checked; });
+  updateUnplannedBulkBar();
+}
+function updateUnplannedBulkBar(){
+  const btn = document.getElementById('unplAddSelectedBtn');
+  const allCb = document.getElementById('unplSelectAll');
+  const n = UNPL_SELECTED.size;
+  if(btn){
+    btn.style.display = n ? '' : 'none';
+    btn.textContent = `إضافة المحدد للدراسة (${n})`;
+  }
+  if(allCb){
+    allCb.checked = UNPL_LAST_ROWS.length>0 && n===UNPL_LAST_ROWS.length;
+    allCb.indeterminate = n>0 && n<UNPL_LAST_ROWS.length;
+  }
+}
 function renderUnplannedPurchasesReport(){
   const wrap = document.getElementById('unplannedWrap');
   if(!wrap) return;
@@ -7950,13 +7976,24 @@ function renderUnplannedPurchasesReport(){
     </div>
   `;
   const canEdit = can('edit_quantities');
-  const cols = (onlyId? 9 : 10) + (canEdit? 1 : 0);
+  UNPL_LAST_ROWS = rows;
+  const validKeys = new Set(rows.map(r=>r.project.id+'::'+r.material.id));
+  for(const k of [...UNPL_SELECTED]) if(!validKeys.has(k)) UNPL_SELECTED.delete(k);
+  const selCount = UNPL_SELECTED.size;
+  const cols = (onlyId? 9 : 10) + (canEdit? 2 : 0);
   wrap.innerHTML = `
+    ${canEdit && rows.length ? `<div class="no-print" style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <button type="button" class="btn sm" id="unplAddSelectedBtn" style="${selCount?'':'display:none;'}" onclick="openBulkUnplannedToStudyDialog(false)">إضافة المحدد للدراسة (${selCount})</button>
+      <button type="button" class="btn sm secondary" onclick="openBulkUnplannedToStudyDialog(true)">إضافة الكل للدراسة (${rows.length})</button>
+    </div>` : ''}
     <div class="table-scroll">
     <table id="unplannedTable">
-      <thead><tr>${onlyId?'':'<th>المشروع</th>'}<th>كود المادة</th><th>اسم المادة</th><th>القسم</th><th>الوحدة</th><th>الكمية المشتراة</th><th>تكلفة المشتريات</th><th>متوسط سعر الشراء</th><th>عدد أوامر الشراء</th><th>آخر أمر شراء</th>${canEdit?'<th class="no-print">إجراء</th>':''}</tr></thead>
+      <thead><tr>${canEdit?`<th class="no-print" style="width:34px;text-align:center;"><input type="checkbox" id="unplSelectAll" ${rows.length&&selCount===rows.length?'checked':''} onchange="toggleAllUnplanned(this.checked)" title="تحديد الكل"></th>`:''}${onlyId?'':'<th>المشروع</th>'}<th>كود المادة</th><th>اسم المادة</th><th>القسم</th><th>الوحدة</th><th>الكمية المشتراة</th><th>تكلفة المشتريات</th><th>متوسط سعر الشراء</th><th>عدد أوامر الشراء</th><th>آخر أمر شراء</th>${canEdit?'<th class="no-print">إجراء</th>':''}</tr></thead>
       <tbody>
-        ${rows.length? rows.map(r=>`<tr onclick="openUnplannedDetail('${r.project.id}','${r.material.id}')" style="cursor:pointer;" title="اضغط لعرض أوامر الشراء التي اشترت هذه المادة خارج الدراسة">
+        ${rows.length? rows.map(r=>{
+          const key = r.project.id+'::'+r.material.id;
+          return `<tr onclick="openUnplannedDetail('${r.project.id}','${r.material.id}')" style="cursor:pointer;" title="اضغط لعرض أوامر الشراء التي اشترت هذه المادة خارج الدراسة">
+          ${canEdit?`<td class="no-print" style="text-align:center;" onclick="event.stopPropagation();"><input type="checkbox" class="unpl-chk" ${UNPL_SELECTED.has(key)?'checked':''} onchange="toggleUnplannedSel('${key}', this.checked)"></td>`:''}
           ${onlyId?'':`<td>${esc(r.project.name)}</td>`}
           <td class="mono">${esc(r.material.code||'—')}</td>
           <td>${esc(r.material.name_ar)}</td>
@@ -7968,11 +8005,12 @@ function renderUnplannedPurchasesReport(){
           <td class="mono">${r.poCount}</td>
           <td class="mono">${esc(r.lastPoNumber||'—')}</td>
           ${canEdit?`<td class="no-print"><button type="button" class="btn sm" title="إضافة المادة إلى دراسة هذا المشروع بسعر يدوي" onclick="event.stopPropagation();openUnplannedToStudyDialog('${r.project.id}','${r.material.id}')">إضافة للدراسة</button></td>`:''}
-        </tr>`).join('') : `<tr class="empty-row"><td colspan="${cols}">${all.length? 'لا توجد بنود مطابقة للفلاتر المختارة':'لا توجد مشتريات خارج الدراسة — كل المشتريات ضمن كميات المشروع'}</td></tr>`}
+        </tr>`; }).join('') : `<tr class="empty-row"><td colspan="${cols}">${all.length? 'لا توجد بنود مطابقة للفلاتر المختارة':'لا توجد مشتريات خارج الدراسة — كل المشتريات ضمن كميات المشروع'}</td></tr>`}
       </tbody>
     </table>
     </div>
   `;
+  updateUnplannedBulkBar();
 }
 function openUnplannedToStudyDialog(projectId, materialId){
   if(denyIf('edit_quantities')) return;
@@ -8010,6 +8048,88 @@ async function saveUnplannedToStudy(projectId, materialId){
     pricing_method:'manual', selected_supplier_id:'', manual_price });
   await saveKey('project_quantities', DB.project_quantities);
   closeModal(); toast(`تمت إضافة ${mat.name_ar} إلى الدراسة`); renderUnplannedPurchasesReport();
+}
+function openBulkUnplannedToStudyDialog(allMode){
+  if(denyIf('edit_quantities')) return;
+  const items = allMode
+    ? UNPL_LAST_ROWS
+    : UNPL_LAST_ROWS.filter(r=> UNPL_SELECTED.has(r.project.id+'::'+r.material.id));
+  if(!items.length){ toast('اختر مادة واحدة على الأقل'); return; }
+  UNPL_BULK_DRAFT = items.map(r=>({
+    projectId: r.project.id, projectName: r.project.name,
+    materialId: r.material.id, name: r.material.name_ar, code: r.material.code||'',
+    unit: r.material.unit||'',
+    qty: r.purchasedQty || 0,
+    price: r.weightedAvg!==null ? r.weightedAvg : 0
+  }));
+  renderBulkUnplannedModal();
+}
+function renderBulkUnplannedModal(){
+  const multiProj = new Set(UNPL_BULK_DRAFT.map(r=>r.projectId)).size > 1;
+  openModal(`
+    <h3>إضافة مواد إلى الدراسة (${UNPL_BULK_DRAFT.length})</h3>
+    <div class="modal-sub">الكميات والأسعار معبّأة من المشتريات الفعلية (بسعر يدوي) — يمكنك تعديل أي قيمة أو حذف سطر قبل الحفظ</div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>م</th>${multiProj?'<th>المشروع</th>':''}<th>المادة</th><th>الوحدة</th><th>الكمية*</th><th>سعر الوحدة (يدوي)*</th><th></th></tr></thead>
+        <tbody>
+          ${UNPL_BULK_DRAFT.map((r,i)=>`<tr>
+            <td>${i+1}</td>
+            ${multiProj?`<td>${esc(r.projectName)}</td>`:''}
+            <td>${esc(r.name)} ${r.code?`<span class="small-muted mono">(${esc(r.code)})</span>`:''}</td>
+            <td>${esc(r.unit||'—')}</td>
+            <td><input type="number" min="0" step="any" style="min-width:95px;" value="${r.qty}" oninput="UNPL_BULK_DRAFT[${i}].qty=Number(this.value)||0"></td>
+            <td><input type="number" min="0" step="any" style="min-width:95px;" value="${r.price}" oninput="UNPL_BULK_DRAFT[${i}].price=Number(this.value)||0"></td>
+            <td><button type="button" class="icon-btn" title="إزالة من القائمة" onclick="removeBulkUnplannedRow(${i})">${icon('trash')}</button></td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="saveBulkUnplannedToStudy()">إضافة الكل للدراسة (${UNPL_BULK_DRAFT.length})</button>
+      <button class="btn ghost" onclick="requestCloseModal()">إلغاء</button>
+    </div>
+  `, true);
+}
+function removeBulkUnplannedRow(i){
+  UNPL_BULK_DRAFT.splice(i,1);
+  if(!UNPL_BULK_DRAFT.length){ closeModal(); return; }
+  renderBulkUnplannedModal();
+}
+async function saveBulkUnplannedToStudy(){
+  if(denyIf('edit_quantities')) return;
+  if(!UNPL_BULK_DRAFT.length){ toast('لا توجد مواد للإضافة'); return; }
+  for(const r of UNPL_BULK_DRAFT){
+    if(!r.qty || r.qty<=0){ toast(`أدخل كمية صحيحة للمادة «${r.name}»`); return; }
+    if(!r.price || r.price<=0){ toast(`أدخل سعر الوحدة للمادة «${r.name}»`); return; }
+    if((DB.project_quantities[r.projectId]||[]).some(x=>x.material_id===r.materialId)){
+      toast(`المادة «${r.name}» موجودة بالفعل في دراسة المشروع`); return;
+    }
+  }
+  const backup = {};
+  for(const r of UNPL_BULK_DRAFT){
+    if(!(r.projectId in backup)){
+      backup[r.projectId] = (DB.project_quantities[r.projectId]||[]).slice();
+    }
+    if(!DB.project_quantities[r.projectId]) DB.project_quantities[r.projectId]=[];
+    DB.project_quantities[r.projectId].push({
+      id: uid('PQ'), material_id: r.materialId, quantity: r.qty, unit: r.unit,
+      pricing_method: 'manual', selected_supplier_id: '', manual_price: r.price
+    });
+  }
+  try{
+    await saveKey('project_quantities', DB.project_quantities);
+  }catch(err){
+    for(const [pid, arr] of Object.entries(backup)) DB.project_quantities[pid] = arr;
+    if(!err || !err.conflict) toast('تعذر الحفظ');
+    return;
+  }
+  const count = UNPL_BULK_DRAFT.length;
+  UNPL_SELECTED.clear();
+  UNPL_BULK_DRAFT = [];
+  closeModal();
+  toast(`تمت إضافة ${count} مادة إلى الدراسة`);
+  renderUnplannedPurchasesReport();
 }
 function clearUnplannedFilters(){
   ['unplProjFilter','unplCatFilter','unplMatFilter','unplSupplierFilter','unplFrom','unplTo'].forEach(id=>{
