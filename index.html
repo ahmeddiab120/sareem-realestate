@@ -7935,7 +7935,7 @@ function renderUnplannedPurchasesReport(){
   else if(sortF==='qty_desc') rows.sort((a,b)=> b.purchasedQty-a.purchasedQty);
   else rows.sort((a,b)=> b.purchasedCost-a.purchasedCost);
 
-  const T = rows.reduce((a,r)=>{ a.cost+=r.purchasedCost; a.qty+=r.purchasedQty; a.pos+=r.poCount; return a; }, {cost:0,qty:0,pos:0});
+  const T = rows.reduce((a,r)=>{ a.cost+=r.purchasedCost; a.pos+=r.poCount; return a; }, {cost:0,pos:0});
   const projCount = new Set(rows.map(r=>r.project.id)).size;
   const projName = onlyId ? (DB.projects.find(p=>p.id===onlyId)||{}).name||'' : '';
   const supName = supId ? (DB.suppliers.find(s=>s.id===supId)||{}).name||'' : '';
@@ -7945,7 +7945,6 @@ function renderUnplannedPurchasesReport(){
     <div class="kpis">
       <div class="kpi"><div class="n" style="color:var(--red)">${rows.length}</div><div class="l">مواد مُشتراة خارج الدراسة</div></div>
       <div class="kpi"><div class="n mono" style="color:var(--red)">${fmt(T.cost)}</div><div class="l">إجمالي تكلفة الشراء خارج الدراسة</div></div>
-      <div class="kpi"><div class="n mono">${fmt(T.qty)}</div><div class="l">إجمالي الكميات المشتراة خارج الدراسة</div></div>
       <div class="kpi"><div class="n mono">${T.pos}</div><div class="l">أوامر شراء شملت شراءً خارج الدراسة</div></div>
       <div class="kpi"><div class="n">${projCount}</div><div class="l">مشاريع بها شراء خارج الدراسة</div></div>
     </div>
