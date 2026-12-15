@@ -4884,6 +4884,13 @@ function openPaymentForm(projectId, cid, editPayId){
       </div>
       <div class="field"><label>خصم يدوي</label><input id="pay_manual" type="number" step="0.01" min="0" value="${ep&&Number(ep.manual_ded)>0?Number(ep.manual_ded):''}" oninput="renderPaySummary('${cid}')"></div>
       <div class="field"><label>سبب الخصم اليدوي*</label><input id="pay_manual_reason" placeholder="مطلوب عند وجود خصم" value="${esc(ep?(ep.manual_ded_reason||''):'')}"></div>
+      ${(!ep && (contractorPosition(c).retentionBal>0 || contractorPosition(c).manualDeds>0))?`
+        ${contractorPosition(c).retentionBal>0?`<div class="field"><label>إفراج محتجز ضمن المستخلص (متاح: ${fmt(contractorPosition(c).retentionBal)})</label><input id="pay_rel_ret" type="number" step="0.01" min="0" max="${contractorPosition(c).retentionBal}" oninput="renderPaySummary('${cid}')"></div>`:''}
+        ${contractorPosition(c).manualDeds>0?`
+          <div class="field"><label>رد خصم يدوي ضمن المستخلص (متاح: ${fmt(contractorPosition(c).manualDeds)})</label><input id="pay_rel_man" type="number" step="0.01" min="0" max="${contractorPosition(c).manualDeds}" oninput="renderPaySummary('${cid}')"></div>
+          <div class="field"><label>سبب رد الخصم اليدوي*</label><input id="pay_rel_man_reason" placeholder="مطلوب عند وجود رد خصم"></div>
+        `:''}
+      `:''}
     </div>
     <div class="pay-sum" id="paySummary"></div>
     <div class="modal-actions">
@@ -5037,17 +5044,24 @@ function renderPaySummary(cid){
   const advBal = pos.advanceBal + (ep ? (Number(ep.advance_ded)||0) : 0);
   const manualEl = document.getElementById('pay_manual');
   const manual = manualEl ? (Number(manualEl.value)||0) : 0;
+  const relRet = r2(Math.max(0, Number((document.getElementById('pay_rel_ret')||{}).value)||0));
+  const relMan = r2(Math.max(0, Number((document.getElementById('pay_rel_man')||{}).value)||0));
   const gross = draftGross(cid);
   const figs = computePaymentFigures({kind:PAY_DRAFT.kind, gross, advanceBal:advBal, advancePct:c.advance_recovery_pct, advanceAmount:c.advance_amount, retentionPct:c.retention_pct, vatPct:c.vat_pct, skipRetention:PAY_DRAFT.skipRetention, skipAdvance:PAY_DRAFT.skipAdvance, manualDed:manual});
+  const finalNet = r2(figs.net + relRet + relMan);
+  const finalVat = r2(finalNet * (figs.vat_pct||0) / 100);
+  const finalTotal = r2(finalNet + finalVat);
   const rows = [[PAY_DRAFT.kind==='qty'?'قيمة الأعمال':'قيمة الدفعة', gross]];
   rows.push(['استرداد الدفعة المقدمة', -figs.advance_ded]);
   rows.push(['المحتجز', -figs.retention_ded]);
   if(figs.manual_ded) rows.push(['خصم يدوي', -figs.manual_ded]);
+  if(relRet) rows.push(['إفراج محتجز (+)', relRet]);
+  if(relMan) rows.push(['رد خصم يدوي (+)', relMan]);
   let html = rows.map(([l,v])=>`<div class="row"><span>${l}</span><b class="mono">${fmt(v)}</b></div>`).join('')
-    + `<div class="row total"><span>صافي المستحق</span><b class="mono">${fmt(figs.net)}</b></div>`;
+    + `<div class="row total"><span>صافي المستحق</span><b class="mono">${fmt(finalNet)}</b></div>`;
   if(figs.vat_pct){
-    html += `<div class="row vat"><span>ضريبة القيمة المضافة (${fmt(figs.vat_pct)}%)</span><b class="mono">${fmt(figs.vat_amount)}</b></div>`
-      + `<div class="row total"><span>الإجمالي شامل الضريبة</span><b class="mono">${fmt(figs.total_with_vat)}</b></div>`;
+    html += `<div class="row vat"><span>ضريبة القيمة المضافة (${fmt(figs.vat_pct)}%)</span><b class="mono">${fmt(finalVat)}</b></div>`
+      + `<div class="row total"><span>الإجمالي شامل الضريبة</span><b class="mono">${fmt(finalTotal)}</b></div>`;
   }
   box.innerHTML = html;
 }
@@ -5102,6 +5116,12 @@ async function savePayment(projectId, cid){
   const reasonEl = document.getElementById('pay_manual_reason');
   const reason = reasonEl ? reasonEl.value.trim() : '';
   if(manual>0 && !reason){ toast('اكتب سبب الخصم اليدوي'); return; }
+  const relRet = !ep ? r2(Math.max(0, Number((document.getElementById('pay_rel_ret')||{}).value)||0)) : 0;
+  const relMan = !ep ? r2(Math.max(0, Number((document.getElementById('pay_rel_man')||{}).value)||0)) : 0;
+  const relManReason = ((document.getElementById('pay_rel_man_reason')||{}).value||'').trim();
+  if(relRet > pos.retentionBal + 1e-9){ toast(`رصيد المحتجز المتاح هو ${fmt(pos.retentionBal)} فقط`); return; }
+  if(relMan > pos.manualDeds + 1e-9){ toast(`رصيد الخصومات اليدوية المتاح هو ${fmt(pos.manualDeds)} فقط`); return; }
+  if(relMan>0 && !relManReason){ toast('اكتب سبب رد الخصم اليدوي'); return; }
   const advBal = pos.advanceBal + (ep ? (Number(ep.advance_ded)||0) : 0);
   const figs = computePaymentFigures({kind, gross, advanceBal:advBal, advancePct:c.advance_recovery_pct, advanceAmount:c.advance_amount, retentionPct:c.retention_pct, vatPct:c.vat_pct, skipRetention:PAY_DRAFT.skipRetention, skipAdvance:PAY_DRAFT.skipAdvance, manualDed:manual});
   const compEl = document.getElementById('pay_completion');
@@ -5118,7 +5138,24 @@ async function savePayment(projectId, cid){
     completion_pct: compVal
   };
   if(ep){ DB.contractor_payments[epIdx] = pay; }
-  else { DB.contractor_payments.push(pay); }
+  else {
+    DB.contractor_payments.push(pay);
+    if(relRet>0 || relMan>0){
+      const relNet = r2(relRet + relMan);
+      const relVatPct = Number(c.vat_pct)||0;
+      const relVat = r2(relNet * relVatPct / 100);
+      DB.contractor_payments.push({
+        id: uid('MX'), contractor_id: cid, project_id: projectId, kind:'release', schedule_id: null,
+        pdate: pay.pdate,
+        description: pay.description ? `إفراج ضمن مستخلص: ${pay.description}` : 'إفراج محتجز / رد خصم ضمن المستخلص',
+        gross: relRet, advance_ded:0, retention_ded:0,
+        manual_ded: relMan>0 ? -relMan : 0,
+        manual_ded_reason: relMan>0 ? relManReason : '',
+        net: relNet, vat_pct: relVatPct, vat_amount: relVat, total_with_vat: r2(relNet + relVat),
+        skip_retention:false, skip_advance:false, completion_pct:null
+      });
+    }
+  }
   try{
     await saveKey('contractor_payments', DB.contractor_payments);
   }catch(err){
@@ -5221,7 +5258,24 @@ async function saveRelease(projectId, cid, editPayId){
     skip_retention:false, skip_advance:false, completion_pct:null
   };
   if(ep){ DB.contractor_payments[epIdx] = pay; }
-  else { DB.contractor_payments.push(pay); }
+  else {
+    DB.contractor_payments.push(pay);
+    if(relRet>0 || relMan>0){
+      const relNet = r2(relRet + relMan);
+      const relVatPct = Number(c.vat_pct)||0;
+      const relVat = r2(relNet * relVatPct / 100);
+      DB.contractor_payments.push({
+        id: uid('MX'), contractor_id: cid, project_id: projectId, kind:'release', schedule_id: null,
+        pdate: pay.pdate,
+        description: pay.description ? `إفراج ضمن مستخلص: ${pay.description}` : 'إفراج محتجز / رد خصم ضمن المستخلص',
+        gross: relRet, advance_ded:0, retention_ded:0,
+        manual_ded: relMan>0 ? -relMan : 0,
+        manual_ded_reason: relMan>0 ? relManReason : '',
+        net: relNet, vat_pct: relVatPct, vat_amount: relVat, total_with_vat: r2(relNet + relVat),
+        skip_retention:false, skip_advance:false, completion_pct:null
+      });
+    }
+  }
   try{
     await saveKey('contractor_payments', DB.contractor_payments);
   }catch(err){
