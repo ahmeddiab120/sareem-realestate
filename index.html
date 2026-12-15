@@ -5246,6 +5246,8 @@ async function saveRelease(projectId, cid, editPayId){
   if(manAmt > manBal + 1e-9){ toast(`رصيد الخصومات اليدوية المتاح هو ${fmt(manBal)} فقط`); return; }
   if(manAmt>0 && !manReason){ toast('اكتب سبب رد الخصم اليدوي'); return; }
   const net = r2(retAmt + manAmt);
+  const vatPct = Number(c.vat_pct)||0;
+  const vatAmt = r2(net * vatPct / 100);
   const pay = {
     ...(ep||{}),
     id: ep ? ep.id : uid('MX'), contractor_id: cid, project_id: projectId, kind:'release', schedule_id: null,
@@ -5254,7 +5256,7 @@ async function saveRelease(projectId, cid, editPayId){
     gross: retAmt, advance_ded:0, retention_ded:0,
     manual_ded: manAmt>0 ? -manAmt : 0,
     manual_ded_reason: manAmt>0 ? manReason : '',
-    net, vat_pct:0, vat_amount:0, total_with_vat: net,
+    net, vat_pct: vatPct, vat_amount: vatAmt, total_with_vat: r2(net + vatAmt),
     skip_retention:false, skip_advance:false, completion_pct:null
   };
   if(ep){ DB.contractor_payments[epIdx] = pay; }
@@ -5322,7 +5324,9 @@ function openPaymentDetails(payId){
       `:`${p.kind==='release' && Number(p.manual_ded)<0 ? `
         ${Number(p.gross)?`<div class="row"><span>إفراج محتجز</span><b class="mono">${fmt(p.gross)}</b></div>`:''}
         <div class="row"><span>رد خصم يدوي${p.manual_ded_reason?' — '+esc(p.manual_ded_reason):''}</span><b class="mono">${fmt(-Number(p.manual_ded))}</b></div>
-      `:''}<div class="row total"><span>الصافي</span><b class="mono">${fmt(p.net)}</b></div>`}
+      `:''}<div class="row total"><span>الصافي</span><b class="mono">${fmt(p.net)}</b></div>
+      ${paymentVat(p).amt?`<div class="row vat"><span>ضريبة القيمة المضافة (${fmt(paymentVat(p).pct)}%)</span><b class="mono">${fmt(paymentVat(p).amt)}</b></div>
+      <div class="row total"><span>الإجمالي شامل الضريبة</span><b class="mono">${fmt(paymentVat(p).total)}</b></div>`:''}`}
     </div>
     <div class="modal-actions">
       <button class="btn ghost" onclick="printPayment('${payId}')">${icon('print')} طباعة</button>
@@ -5412,6 +5416,10 @@ function printPayment(payId){
       tot.push(`<div class="row"><span>رد خصم يدوي${p.manual_ded_reason?' — '+esc(p.manual_ded_reason):''}</span><span class="mono">${fmt(-N(p.manual_ded))} ر.س</span></div>`);
     }
     tot.push(`<div class="row grand"><span>المبلغ المصروف</span><span class="mono">${fmt(p.net)} ر.س</span></div>`);
+    if(paymentVat(p).amt){
+      tot.push(`<div class="row"><span>ضريبة القيمة المضافة (${fmt(paymentVat(p).pct)}%)</span><span class="mono">${fmt(paymentVat(p).amt)} ر.س</span></div>`);
+      tot.push(`<div class="row grand"><span>الإجمالي شامل الضريبة</span><span class="mono">${fmt(paymentVat(p).total)} ر.س</span></div>`);
+    }
   }
 
   // قسم التفاصيل يُخفى لما يكون مكرر حرفياً مع صف الجدول المميّز
