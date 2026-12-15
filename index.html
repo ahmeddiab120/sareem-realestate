@@ -4451,7 +4451,7 @@ function scheduleIsPaid(sid){ return (DB.contractor_payments||[]).some(p=>paymen
 function paymentVat(p){
   const isWork = (p.kind==='installment'||p.kind==='qty');
   const c = DB.project_contractors.find(x=>x.id===p.contractor_id);
-  const pct = isWork ? (Number(c&&c.vat_pct)||0) : 0;
+  const pct = isWork ? (Number(c&&c.vat_pct)||0) : (p.kind==='release' ? (Number(p.vat_pct)||0) : 0);
   const net = Number(p.net)||0;
   const amt = r2(net*pct/100);
   return {pct, amt, total: r2(net+amt)};
