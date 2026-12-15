@@ -5260,24 +5260,7 @@ async function saveRelease(projectId, cid, editPayId){
     skip_retention:false, skip_advance:false, completion_pct:null
   };
   if(ep){ DB.contractor_payments[epIdx] = pay; }
-  else {
-    DB.contractor_payments.push(pay);
-    if(relRet>0 || relMan>0){
-      const relNet = r2(relRet + relMan);
-      const relVatPct = Number(c.vat_pct)||0;
-      const relVat = r2(relNet * relVatPct / 100);
-      DB.contractor_payments.push({
-        id: uid('MX'), contractor_id: cid, project_id: projectId, kind:'release', schedule_id: null,
-        pdate: pay.pdate,
-        description: pay.description ? `إفراج ضمن مستخلص: ${pay.description}` : 'إفراج محتجز / رد خصم ضمن المستخلص',
-        gross: relRet, advance_ded:0, retention_ded:0,
-        manual_ded: relMan>0 ? -relMan : 0,
-        manual_ded_reason: relMan>0 ? relManReason : '',
-        net: relNet, vat_pct: relVatPct, vat_amount: relVat, total_with_vat: r2(relNet + relVat),
-        skip_retention:false, skip_advance:false, completion_pct:null
-      });
-    }
-  }
+  else { DB.contractor_payments.push(pay); }
   try{
     await saveKey('contractor_payments', DB.contractor_payments);
   }catch(err){
