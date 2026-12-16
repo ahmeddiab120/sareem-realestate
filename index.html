@@ -8940,6 +8940,63 @@ async function loadAuditRows(notify){
   if(notify) toast('تم تحديث السجل');
   renderAuditTable();
 }
+function canRestoreAudit(r){
+  if(!r || !r.row_id) return false;
+  if(r.action !== 'delete' && r.action !== 'update') return false;
+  return ['prices','project_quantities','project_contractors'].includes(r.table_name);
+}
+async function restoreAuditEntry(idx){
+  if(CURRENT_ROLE !== 'admin'){ toast('الاسترجاع متاح للأدمن فقط'); return; }
+  const r = AUDIT_ROWS[idx];
+  if(!canRestoreAudit(r)){ toast('لا يمكن استرجاع هذا البند'); return; }
+  const actLabel = r.action === 'delete' ? 'استرجاع المحذوف' : 'التراجع عن التعديل';
+  if(!(await askConfirm(`${actLabel}: <b>${esc(r.item_label||r.row_id)}</b>؟`, 'تأكيد الاسترجاع', 'نعم، استرجع'))) return;
+
+  const changes = r.changes || {};
+  const fromObj = {};
+  for(const [k, d] of Object.entries(changes)){
+    if(d && typeof d === 'object' && 'from' in d) fromObj[k] = d.from;
+  }
+
+  if(r.table_name === 'project_quantities'){
+    const pid = r.project_id || fromObj.project_id;
+    if(!pid){ toast('تعذر تحديد المشروع لهذا البند'); return; }
+    if(!DB.project_quantities[pid]) DB.project_quantities[pid] = [];
+    const list = DB.project_quantities[pid];
+    const backup = list.slice();
+    const { project_id, ...cleanFrom } = fromObj;
+    if(r.action === 'delete'){
+      if(list.some(x=>x.id === r.row_id)){ toast('هذا البند موجود بالفعل'); return; }
+      list.push({ id: r.row_id, ...cleanFrom });
+    } else {
+      const i = list.findIndex(x=>x.id === r.row_id);
+      if(i < 0){ toast('البند لم يعد موجوداً (ربما تم حذفه)'); return; }
+      list[i] = { ...list[i], ...cleanFrom };
+    }
+    try{ await saveKey('project_quantities', DB.project_quantities); }
+    catch(e){ DB.project_quantities[pid] = backup; return; }
+  } else {
+    const arr = DB[r.table_name];
+    if(!Array.isArray(arr)){ toast('جدول غير مدعوم'); return; }
+    const backup = arr.slice();
+    if(r.action === 'delete'){
+      if(arr.some(x=>x.id === r.row_id)){ toast('هذا البند موجود بالفعل'); return; }
+      const row = { id: r.row_id, ...fromObj };
+      if(r.table_name === 'project_contractors' && !row.project_id && r.project_id) row.project_id = r.project_id;
+      arr.push(row);
+    } else {
+      const i = arr.findIndex(x=>x.id === r.row_id);
+      if(i < 0){ toast('البند لم يعد موجوداً (ربما تم حذفه)'); return; }
+      arr[i] = { ...arr[i], ...fromObj };
+    }
+    try{ await saveKey(r.table_name, arr); }
+    catch(e){ DB[r.table_name] = backup; return; }
+  }
+
+  toast('تم الاسترجاع بنجاح');
+  renderAll();
+  loadAuditRows();
+}
 function renderAuditTable(){
   const wrap = document.getElementById('auditTableWrap');
   if(!wrap) return;
@@ -8950,9 +9007,9 @@ function renderAuditTable(){
   const rows = AUDIT_ROWS;
   wrap.innerHTML = `
     <table>
-      <thead><tr><th>الوقت</th><th>المستخدم</th><th>النوع</th><th>العملية</th><th>البند</th><th>التغيير</th><th>المشروع</th></tr></thead>
+      <thead><tr><th>الوقت</th><th>المستخدم</th><th>النوع</th><th>العملية</th><th>البند</th><th>التغيير</th><th>المشروع</th><th>إجراء</th></tr></thead>
       <tbody>
-        ${rows.length? rows.map(r=>{
+        ${rows.length? rows.map((r,idx)=>{
           const ur = (DB.user_roles||[]).find(u=> String(u.email||'').toLowerCase()===String(r.actor_email||'').toLowerCase());
           const pr = DB.projects.find(p=>p.id===r.project_id);
           return `<tr>
@@ -8963,8 +9020,9 @@ function renderAuditTable(){
             <td>${esc(r.item_label||'—')}</td>
             <td>${auditChanges(r)}</td>
             <td>${pr? esc(pr.name) : '—'}</td>
+            <td style="white-space:nowrap;">${canRestoreAudit(r)?`<button type="button" class="btn sm secondary" onclick="restoreAuditEntry(${idx})">استرجاع</button>`:'—'}</td>
           </tr>`;
-        }).join('') : `<tr class="empty-row"><td colspan="7">لا توجد عمليات مطابقة للفلاتر المختارة</td></tr>`}
+        }).join('') : `<tr class="empty-row"><td colspan="8">لا توجد عمليات مطابقة للفلاتر المختارة</td></tr>`}
       </tbody>
     </table>
     <div class="small-muted" style="margin-top:8px;">المعروض ${rows.length} عملية — يعرض الموقع آخر 500 عملية كحد أقصى، استخدم الفلاتر للتضييق</div>
