@@ -8961,6 +8961,9 @@ async function restoreAuditEntry(idx){
   if(r.table_name === 'project_quantities'){
     const pid = r.project_id || fromObj.project_id;
     if(!pid){ toast('تعذر تحديد المشروع لهذا البند'); return; }
+    if(!DB.projects.some(p=>p.id === pid)){ toast('لا يمكن استرجاع البند لأن المشروع نفسه محذوف'); return; }
+    const mid = fromObj.material_id;
+    if(r.action === 'delete' && mid && !DB.materials.some(m=>m.id === mid)){ toast('لا يمكن استرجاع البند لأن المادة نفسها محذوفة'); return; }
     if(!DB.project_quantities[pid]) DB.project_quantities[pid] = [];
     const list = DB.project_quantities[pid];
     const backup = list.slice();
@@ -8976,6 +8979,20 @@ async function restoreAuditEntry(idx){
     try{ await saveKey('project_quantities', DB.project_quantities); }
     catch(e){ DB.project_quantities[pid] = backup; return; }
   } else {
+    if(r.table_name === 'prices' && r.action === 'delete'){
+      if(fromObj.material_id && !DB.materials.some(m=>m.id === fromObj.material_id)){
+        toast('لا يمكن استرجاع السعر لأن المادة نفسها محذوفة — أضف المادة أولاً'); return;
+      }
+      if(fromObj.supplier_id && !DB.suppliers.some(s=>s.id === fromObj.supplier_id)){
+        toast('لا يمكن استرجاع السعر لأن المورد نفسه محذوف — أضف المورد أولاً'); return;
+      }
+    }
+    if(r.table_name === 'project_contractors' && r.action === 'delete'){
+      const pid = fromObj.project_id || r.project_id;
+      if(pid && !DB.projects.some(p=>p.id === pid)){
+        toast('لا يمكن استرجاع المقاول لأن المشروع نفسه محذوف'); return;
+      }
+    }
     const arr = DB[r.table_name];
     if(!Array.isArray(arr)){ toast('جدول غير مدعوم'); return; }
     const backup = arr.slice();
