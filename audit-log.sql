@@ -7,8 +7,9 @@
 -- DEPENDENCY: user-roles.sql must already be applied — this script
 -- reuses its helper functions (ur_email, role_in).
 --
--- Watched tables (the sensitive ones only):
---   prices, project_quantities, purchase_orders, project_contractors
+-- Watched tables:
+--   prices, project_quantities, purchase_orders, project_contractors,
+--   materials, suppliers, projects
 -- =============================================================
 
 create table if not exists public.audit_log (
@@ -93,6 +94,12 @@ begin
     v_label := 'أمر شراء ' || coalesce(v_new ->> 'po_number', v_old ->> 'po_number', '');
   elsif tg_table_name = 'project_contractors' then
     v_label := 'مقاول: ' || coalesce(v_new ->> 'name', v_old ->> 'name', '');
+  elsif tg_table_name = 'materials' then
+    v_label := 'مادة: ' || coalesce(v_new ->> 'name_ar', v_old ->> 'name_ar', v_new ->> 'name_en', v_old ->> 'name_en', '');
+  elsif tg_table_name = 'suppliers' then
+    v_label := 'مورد: ' || coalesce(v_new ->> 'name', v_old ->> 'name', '');
+  elsif tg_table_name = 'projects' then
+    v_label := 'مشروع: ' || coalesce(v_new ->> 'name', v_old ->> 'name', '');
   end if;
 
   insert into public.audit_log (actor_email, table_name, row_id, project_id, action, item_label, changes)
@@ -100,7 +107,7 @@ begin
     public.ur_email(),
     tg_table_name,
     coalesce(v_new ->> 'id', v_old ->> 'id'),
-    coalesce(v_new ->> 'project_id', v_old ->> 'project_id'),
+    case when tg_table_name = 'projects' then coalesce(v_new ->> 'id', v_old ->> 'id') else coalesce(v_new ->> 'project_id', v_old ->> 'project_id') end,
     lower(tg_op),
     v_label,
     v_changes
@@ -114,7 +121,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['prices','project_quantities','purchase_orders','project_contractors'] loop
+  foreach t in array array['prices','project_quantities','purchase_orders','project_contractors','materials','suppliers','projects'] loop
     if to_regclass('public.' || t) is null then
       raise notice 'table public.% does not exist yet — skipped', t;
       continue;

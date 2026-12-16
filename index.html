@@ -8799,7 +8799,7 @@ const AUDIT_TABLES = [
   {v:'project_contractors', l:'المقاولون'},
 ];
 const AUDIT_ACTIONS = [{v:'insert', l:'إضافة'},{v:'update', l:'تعديل'},{v:'delete', l:'حذف'}];
-const AUDIT_TABLE_LABELS = {prices:'سعر مادة', project_quantities:'بند كمية', purchase_orders:'أمر شراء', project_contractors:'مقاول'};
+const AUDIT_TABLE_LABELS = {prices:'سعر مادة', project_quantities:'بند كمية', purchase_orders:'أمر شراء', project_contractors:'مقاول', materials:'مادة', suppliers:'مورد', projects:'مشروع'};
 const AUDIT_ACTION_LABELS = {insert:'إضافة', update:'تعديل', delete:'حذف'};
 const AUDIT_FIELD_LABELS = {
   material_id:'المادة', supplier_id:'المورد', selected_supplier_id:'المورد المحدد',
@@ -8807,7 +8807,10 @@ const AUDIT_FIELD_LABELS = {
   pricing_method:'طريقة التسعير', manual_price:'السعر اليدوي',
   po_number:'رقم أمر الشراء', order_date:'تاريخ الأمر', expected_delivery_date:'التوريد المتوقع',
   status:'الحالة', notes:'ملاحظات', items:'عدد بنود الأمر',
-  name:'الاسم', scope:'نطاق العمل', contract_value:'القيمة التعاقدية', paid_amount:'المدفوع', project_id:'المشروع'
+  name:'الاسم', scope:'نطاق العمل', contract_value:'القيمة التعاقدية', paid_amount:'المدفوع', project_id:'المشروع',
+  name_ar:'الاسم (عربي)', name_en:'الاسم (إنجليزي)', code:'الكود', category:'القسم', sub_category:'التصنيف الفرعي',
+  brand:'الماركة', spec:'المواصفة', phone:'الهاتف', email:'البريد', city:'المدينة',
+  location:'الموقع', client:'العميل', total_area:'المساحة', units_count:'عدد الوحدات'
 };
 const AUDIT_NUMERIC_FIELDS = ['price','quantity','manual_price','contract_value','paid_amount'];
 let AUDIT_ROWS = [];
@@ -8943,7 +8946,7 @@ async function loadAuditRows(notify){
 function canRestoreAudit(r){
   if(!r || !r.row_id) return false;
   if(r.action !== 'delete' && r.action !== 'update') return false;
-  return ['prices','project_quantities','project_contractors'].includes(r.table_name);
+  return ['prices','project_quantities','project_contractors','materials','suppliers','projects'].includes(r.table_name);
 }
 async function restoreAuditEntry(idx){
   if(CURRENT_ROLE !== 'admin'){ toast('الاسترجاع متاح للأدمن فقط'); return; }
