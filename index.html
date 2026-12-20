@@ -6306,6 +6306,9 @@ const PO_STATUSES = ['قيد التنفيذ','تم التوريد بالكامل
 let poFilter = {project:'', supplier:'', status:'', q:'', dateFrom:'', dateTo:''};
 let poDraftItems = [];
 let poDraftId = null;
+let poDraftCreateId = null;
+let poDraftRequestId = null;
+let poSaveBusy = false;
 
 const PO_VAT_RATE = 0.15;
 function poNetTotal(items){
@@ -6409,12 +6412,12 @@ function renderPOTable(){
   if(pag) pag.innerHTML = pagFooter('po', meta);
 }
 function normPONumber(v){ return String(v||'').trim().toUpperCase(); }
+// Legacy repair suggestion only when editing an already-duplicated PO.
+// New orders always receive their authoritative number from the database RPC.
 function nextPONumber(dateStr){
   const year = (dateStr||todayStr()).slice(0,4);
   const taken = new Set(DB.purchase_orders.map(po=> normPONumber(po.po_number)).filter(Boolean));
-  // counting the rows of a year breaks the moment one of them is deleted — the count
-  // drops and the suggestion collides with a number already in use, so take the
-  // highest sequence seen this year and keep stepping until the slot is free
+  // Use the highest existing suffix for the local legacy-repair suggestion.
   let max = 0;
   DB.purchase_orders.forEach(po=>{
     const n = String(po.po_number||'');
@@ -6429,24 +6432,19 @@ function nextPONumber(dateStr){
 }
 // the sequence is per year, so backdating an order into another year has to move
 // its number with it — otherwise the number would contradict the order date
-function poDateChanged(){
-  if(poDraftId) return;
-  const num = document.getElementById('f_po_number');
-  const date = document.getElementById('f_order_date');
-  if(!num || !date || !date.value) return;
-  num.value = nextPONumber(date.value);
-}
 function openPOForm(id){
   if(denyIf('edit_po')) return;
   const po = id ? DB.purchase_orders.find(x=>x.id===id) : null;
   poDraftId = id || null;
+  poDraftCreateId = po ? null : uid('PO');
+  poDraftRequestId = po ? null : uid('POREQ');
   poDraftItems = po ? JSON.parse(JSON.stringify(po.items||[])) : [{material_id:'', quantity:'', unit:'', unit_price:''}];
   openModal(`
     <h3>${po?'تعديل أمر شراء':'إضافة أمر شراء جديد'}</h3>
     <div class="modal-sub">تسجيل داخلي لمتابعة الطلب — يمكن تصديره كمستند PDF بعد الحفظ</div>
     <div class="form-grid">
-      <div class="field"><label>رقم الأمر</label><input id="f_po_number" value="${esc(po?po.po_number:nextPONumber(todayStr()))}" readonly tabindex="-1">
-        <div class="modal-sub" style="margin:5px 0 0;">${po? 'الرقم ثابت ولا يتغير عند التعديل' : 'يُولَّد تلقائياً ولا يمكن تعديله'}</div>
+      <div class="field"><label>رقم الأمر</label><input id="f_po_number" value="${esc(po?po.po_number:'يُخصص عند الحفظ')}" readonly tabindex="-1">
+        <div class="modal-sub" style="margin:5px 0 0;">${po? 'الرقم محفوظ؛ وإذا كان مكرراً سيُصحح عند الحفظ' : 'تخصص قاعدة البيانات الرقم تلقائياً عند الحفظ'}</div>
       </div>
       <div class="field"><label>المشروع*</label>
         <select id="f_project">${DB.projects.map(p=>`<option value="${p.id}" ${po&&po.project_id===p.id?'selected':(!po&&p.id===ACTIVE_PROJECT_ID?'selected':'')}>${esc(p.name)}</option>`).join('')}</select>
@@ -6454,7 +6452,7 @@ function openPOForm(id){
       <div class="field"><label>المورد*</label>
         <select id="f_supplier" onchange="poSupplierChanged()">${DB.suppliers.map(s=>`<option value="${s.id}" ${po&&po.supplier_id===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
       </div>
-      <div class="field"><label>تاريخ الأمر*</label><input id="f_order_date" type="date" value="${esc(po?po.order_date:todayStr())}" onchange="poDateChanged()"></div>
+      <div class="field"><label>تاريخ الأمر*</label><input id="f_order_date" type="date" value="${esc(po?po.order_date:todayStr())}"></div>
       <div class="field"><label>تاريخ التسليم المتوقع</label><input id="f_expected_delivery" type="date" value="${esc(po&&po.expected_delivery_date?po.expected_delivery_date:'')}"></div>
       <div class="field"><label>الحالة</label>
         <select id="f_status">${PO_STATUSES.map(s=>`<option ${po&&po.status===s?'selected':(!po&&s===PO_STATUSES[0]?'selected':'')}>${s}</option>`).join('')}</select>
@@ -6584,42 +6582,82 @@ function poSupplierChanged(){
   poRenderItems();
 }
 async function savePO(){
+  if(poSaveBusy) return;
   const project_id = document.getElementById('f_project').value;
   const supplier_id = document.getElementById('f_supplier').value;
   if(!project_id || !supplier_id){ toast('اختر المشروع والمورد'); return; }
   const validItems = poDraftItems.filter(it=> it.material_id && Number(it.quantity)>0);
   if(!validItems.length){ toast('أضف بنداً واحداً على الأقل بمادة وكمية صحيحة'); return; }
-  let po_number = document.getElementById('f_po_number').value.trim()
-    || nextPONumber(document.getElementById('f_order_date').value || todayStr());
-  // the field is read-only, so a clash is never a typo the user can correct: it means
-  // another order took the number while this form sat open, or the record predates the
-  // uniqueness rule. Regenerate instead of blocking — otherwise the save is stuck with
-  // no way out. toast() replaces rather than stacks, so the notice rides on the
-  // "saved" toast instead of firing a second one that would immediately overwrite it.
-  let poNotice = '';
-  const clash = DB.purchase_orders.find(x=> x.id!==poDraftId && normPONumber(x.po_number)===normPONumber(po_number));
-  if(clash){
-    const replaced = nextPONumber(document.getElementById('f_order_date').value || todayStr());
-    if(poDraftId) poNotice = ` — الرقم ${po_number} كان مكرراً مع أمر آخر فتم استبداله بـ ${replaced}`;
-    po_number = replaced;
-  }
+  const order_date = document.getElementById('f_order_date').value || todayStr();
   const data = {
-    po_number,
     project_id, supplier_id,
-    order_date: document.getElementById('f_order_date').value || todayStr(),
+    order_date,
     expected_delivery_date: document.getElementById('f_expected_delivery').value || null,
     status: document.getElementById('f_status').value,
     notes: document.getElementById('f_notes').value.trim(),
     items: validItems,
   };
-  if(poDraftId){
-    const idx = DB.purchase_orders.findIndex(x=>x.id===poDraftId);
-    DB.purchase_orders[idx] = {...DB.purchase_orders[idx], ...data};
-  } else {
-    DB.purchase_orders.push({id:uid('PO'), ...data});
+  poSaveBusy = true;
+  const saveButton = document.querySelector('#modalBox .modal-actions .btn');
+  if(saveButton){ saveButton.disabled = true; saveButton.textContent = 'جارٍ الحفظ…'; }
+  try{
+    if(poDraftId){
+      let po_number = document.getElementById('f_po_number').value.trim();
+      let poNotice = '';
+      // This local check is only a repair path for a legacy duplicate while editing.
+      // New numbers are always assigned by the database RPC below.
+      const clash = DB.purchase_orders.find(x=> x.id!==poDraftId && normPONumber(x.po_number)===normPONumber(po_number));
+      if(clash){
+        const replaced = nextPONumber(order_date);
+        poNotice = ` — الرقم ${po_number} كان مكرراً، فتم استبداله بـ ${replaced}`;
+        po_number = replaced;
+      }
+      const idx = DB.purchase_orders.findIndex(x=>x.id===poDraftId);
+      if(idx < 0) throw new Error('أمر الشراء لم يعد موجوداً في البيانات المحمّلة');
+      DB.purchase_orders[idx] = {...DB.purchase_orders[idx], ...data, po_number};
+      await saveKey('purchase_orders', DB.purchase_orders);
+      closeModal(); toast('تم حفظ التعديلات' + poNotice); renderPOTable();
+      return;
+    }
+
+    // The same request/id are retained if the network response is lost, making
+    // a retry idempotent instead of creating a second order.
+    const {data: created, error} = await sb.rpc('create_purchase_order', {
+      p_request_id: poDraftRequestId,
+      p_id: poDraftCreateId,
+      p_project_id: data.project_id,
+      p_supplier_id: data.supplier_id,
+      p_order_date: data.order_date,
+      p_expected_delivery_date: data.expected_delivery_date,
+      p_status: data.status,
+      p_notes: data.notes,
+      p_items: data.items,
+    });
+    if(error) throw error;
+    const result = Array.isArray(created) ? created[0] : created;
+    const assignedNumber = result && result.po_number;
+    if(!assignedNumber) throw new Error('تم الرد من قاعدة البيانات من غير رقم أمر؛ حدّث الصفحة وتحقق قبل إعادة المحاولة');
+
+    let refreshWarning = '';
+    try{
+      const freshOrders = await supabaseFetch('purchase_orders?select=*');
+      DB.purchase_orders = Array.isArray(freshOrders) ? freshOrders : [];
+      ROW_SNAPSHOT.purchase_orders = DB.purchase_orders;
+    }catch(refreshError){
+      console.warn('purchase order saved but list refresh failed', refreshError);
+      refreshWarning = ' — تم الحفظ؛ حدّث الصفحة لعرضه';
+    }
+    closeModal();
+    toast(`تم حفظ أمر الشراء برقم ${assignedNumber}${refreshWarning}`);
+    renderPOTable();
+  }catch(err){
+    console.error('purchase order save failed', err);
+    const message = String((err && err.message) || err || 'خطأ غير معروف').slice(0,120);
+    toast('تعذر حفظ أمر الشراء: ' + message);
+  }finally{
+    poSaveBusy = false;
+    if(saveButton){ saveButton.disabled = false; }
   }
-  await saveKey('purchase_orders', DB.purchase_orders);
-  closeModal(); toast('تم الحفظ' + poNotice); renderPOTable();
 }
 async function deletePO(id){
   if(denyIf('edit_po')) return;
@@ -6984,6 +7022,18 @@ async function triggerRestore(){
       const prices = Array.isArray(data.prices) ? data.prices : [];
       const projects = Array.isArray(data.projects) ? data.projects : [];
       const orders = Array.isArray(data.purchase_orders) ? data.purchase_orders : [];
+      const poSeen = new Set();
+      const poDuplicates = new Set();
+      for(const order of orders){
+        const normalized = normPONumber(order && order.po_number);
+        if(!normalized) continue;
+        if(poSeen.has(normalized)) poDuplicates.add(normalized);
+        poSeen.add(normalized);
+      }
+      if(poDuplicates.size){
+        toast('النسخة فيها أرقام أوامر شراء مكررة (' + [...poDuplicates].slice(0,3).join('، ') + ') — لم يتم مسح أي بيانات. صححها ثم أعد الاستعادة');
+        return;
+      }
       const contractorRows = Array.isArray(data.project_contractors) ? data.project_contractors : [];
       const unitRows = Array.isArray(data.units) ? data.units : [];
       const cSchedRows = Array.isArray(data.contractor_payment_schedule) ? data.contractor_payment_schedule : [];
