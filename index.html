@@ -7525,12 +7525,12 @@ function actualProjectCostReportData(onlyId, sectionFilter){
       .filter(group=>group.projectId===project.id && selectedPurchaseKeys.has(JSON.stringify([group.projectId,group.section])))
       .sort((a,b)=>a.section.localeCompare(b.section,'ar'));
     projectPurchases.forEach(group=>rows.push({
-      projectName:projectNames.get(group.projectId), section:group.section,
+      projectId:group.projectId, projectName:projectNames.get(group.projectId), section:group.section,
       source:'أوامر شراء غير ملغاة', count:group.orderIds.size, amount:r2(group.amount)
     }));
     const contractor = contractorGroups.get(project.id);
     if(showContractors && contractor) rows.push({
-      projectName:projectNames.get(project.id), section:'المقاولون',
+      projectId:project.id, projectName:projectNames.get(project.id), section:'المقاولون',
       source:'سجلات مالية مسجلة', count:contractor.count, amount:r2(contractor.amount)
     });
   });
@@ -7570,13 +7570,13 @@ function renderActualProjectCostReport(){
   wrap.innerHTML = `
     <div class="table-scroll">
     <table id="actualProjectCostTable">
-      <thead><tr><th>المشروع</th><th>القسم</th><th>مصدر التكلفة</th><th>عدد السجلات</th><th>التكلفة قبل الضريبة</th></tr></thead>
+      <thead><tr><th>المشروع</th><th>القسم</th><th>مصدر التكلفة</th><th>عدد أوامر الشراء / السجلات</th><th>التكلفة قبل الضريبة</th></tr></thead>
       <tbody>
         ${data.rows.length?data.rows.map(row=>`<tr>
           <td>${esc(row.projectName)}</td>
           <td>${esc(row.section)}</td>
           <td>${esc(row.source)}</td>
-          <td class="mono">${row.count}</td>
+          <td class="mono">${row.source==='أوامر شراء غير ملغاة'?`<button type="button" class="btn sm ghost" style="min-width:42px;cursor:pointer;" title="عرض أوامر الشراء" onclick="openActualCostPurchaseOrders('${encodeURIComponent(row.projectId).replace(/'/g,'%27')}','${encodeURIComponent(row.section).replace(/'/g,'%27')}')">${row.count}</button>`:row.count}</td>
           <td class="mono">${fmt(row.amount)}</td>
         </tr>`).join(''):`<tr class="empty-row"><td colspan="5">لا توجد أوامر شراء أو سجلات مالية للمقاولين في هذا النطاق</td></tr>`}
         ${data.rows.length?`<tr style="font-weight:800;background:rgba(234,223,196,0.35);"><td colspan="4">الإجمالي العام قبل الضريبة</td><td class="mono">${fmt(data.grandTotal)}</td></tr>`:''}
@@ -7584,6 +7584,47 @@ function renderActualProjectCostReport(){
     </table>
     </div>
   `;
+}
+function openActualCostPurchaseOrders(encodedProjectId, encodedSection){
+  const projectId = decodeURIComponent(encodedProjectId||'');
+  const section = decodeURIComponent(encodedSection||'');
+  const project = DB.projects.find(p=>p.id===projectId);
+  if(!project){ toast('المشروع غير موجود'); return; }
+  const orders = DB.purchase_orders.map(po=>{
+    if(po.project_id!==projectId || po.status==='ملغي') return null;
+    const items = (Array.isArray(po.items)?po.items:[]).filter(item=>{
+      const material = DB.materials.find(m=>m.id===item.material_id);
+      return (String(material&&material.category||'').trim()||'غير مصنف')===section;
+    });
+    if(!items.length) return null;
+    return {
+      po, items,
+      amount:items.reduce((sum,item)=>sum+(Number(item.quantity)||0)*(Number(item.unit_price)||0),0),
+      supplier:(DB.suppliers.find(s=>s.id===po.supplier_id)||{}).name||'—'
+    };
+  }).filter(Boolean).sort((a,b)=>String(b.po.order_date||'').localeCompare(String(a.po.order_date||''))||String(b.po.po_number||'').localeCompare(String(a.po.po_number||'')));
+  const total = orders.reduce((sum,row)=>sum+row.amount,0);
+  openModal(`
+    <h3>أوامر الشراء — ${esc(section)}</h3>
+    <div class="modal-sub">المشروع: ${esc(project.name||'—')} | أوامر غير ملغاة تحتوي بنودًا من هذا القسم، مهما كانت حالة التوريد. القيم قبل ضريبة القيمة المضافة.</div>
+    <div class="kpis" style="margin:12px 0;">
+      <div class="kpi"><div class="n mono">${orders.length}</div><div class="l">عدد أوامر الشراء</div></div>
+      <div class="kpi"><div class="n mono">${fmt(total)}</div><div class="l">قيمة بنود القسم قبل الضريبة</div></div>
+    </div>
+    <div class="table-scroll"><table>
+      <thead><tr><th>رقم الأمر</th><th>التاريخ</th><th>المورد</th><th>الحالة</th><th>عدد البنود بالقسم</th><th>القيمة قبل الضريبة</th><th class="no-export"></th></tr></thead>
+      <tbody>${orders.length?orders.map(row=>`<tr>
+        <td class="mono">${esc(row.po.po_number||'—')}</td>
+        <td class="mono">${esc(row.po.order_date||'—')}</td>
+        <td>${esc(row.supplier)}</td>
+        <td>${esc(row.po.status||'—')}</td>
+        <td class="mono">${row.items.length}</td>
+        <td class="mono">${fmt(row.amount)}</td>
+        <td class="no-export"><button type="button" class="btn sm ghost" onclick="gotoPOFromReport('${encodeURIComponent(row.po.id).replace(/'/g,'%27')}')">فتح الأمر</button></td>
+      </tr>`).join(''):`<tr class="empty-row"><td colspan="7">لا توجد أوامر شراء مطابقة لهذا القسم</td></tr>`}</tbody>
+    </table></div>
+    <div class="modal-actions"><button type="button" class="btn ghost" onclick="closeModal()">إغلاق</button></div>
+  `, true);
 }
 function renderSupplierUsageReport(){
   const wrap = document.getElementById('supplierUsageWrap');
