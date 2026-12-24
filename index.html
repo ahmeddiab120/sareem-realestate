@@ -7463,6 +7463,11 @@ function renderReports(){
             <option value="">كل المشاريع</option>
             ${DB.projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}
           </select>
+          <select id="actualCostSectionFilter" onchange="renderActualProjectCostReport()">
+            <option value="">كل الأقسام</option>
+            ${[...new Set([...DB.materials.map(m=>String(m.category||'').trim()||'غير مصنف'),'غير مصنف'])].sort((a,b)=>a.localeCompare(b,'ar')).map(category=>`<option value="${esc(category)}">${esc(category)}</option>`).join('')}
+            <option value="__contractors__">المقاولون</option>
+          </select>
           <button class="btn sm secondary" onclick="printReportCard('card-actualprojectcost')">${icon('print')} طباعة</button>
           <button class="btn sm ghost" onclick="exportCsv('actualProjectCostTable','تقرير_التكلفة_حسب_الأقسام')">تصدير CSV</button>
         </div>
@@ -7482,14 +7487,12 @@ function renderReports(){
   renderProfitabilityReport();
   renderActualProjectCostReport();
 }
-function actualProjectCostReportData(onlyId){
+function actualProjectCostReportData(onlyId, sectionFilter){
   const projects = onlyId ? DB.projects.filter(p=>p.id===onlyId) : DB.projects;
   const projectIds = new Set(projects.map(p=>p.id));
   const projectNames = new Map(projects.map(p=>[p.id,p.name||'—']));
   const purchaseGroups = new Map();
   const contractorGroups = new Map();
-  const allOrderIds = new Set();
-  let contractorRecordCount = 0;
 
   DB.purchase_orders.forEach(po=>{
     if(!projectIds.has(po.project_id) || po.status==='ملغي') return;
@@ -7501,7 +7504,6 @@ function actualProjectCostReportData(onlyId){
       const group = purchaseGroups.get(key);
       group.amount += (Number(item.quantity)||0)*(Number(item.unit_price)||0);
       group.orderIds.add(po.id);
-      allOrderIds.add(po.id);
     });
   });
 
@@ -7511,30 +7513,35 @@ function actualProjectCostReportData(onlyId){
     const group = contractorGroups.get(payment.project_id);
     group.amount += Number(payment.net)||0;
     group.count++;
-    contractorRecordCount++;
   });
 
+  const showContractors = !sectionFilter || sectionFilter==='__contractors__';
+  const selectedPurchaseGroups = sectionFilter==='__contractors__' ? [] : [...purchaseGroups.values()]
+    .filter(group=>!sectionFilter || group.section===sectionFilter);
+  const selectedPurchaseKeys = new Set(selectedPurchaseGroups.map(group=>JSON.stringify([group.projectId,group.section])));
   const rows = [];
   projects.forEach(project=>{
     const projectPurchases = [...purchaseGroups.values()]
-      .filter(group=>group.projectId===project.id)
+      .filter(group=>group.projectId===project.id && selectedPurchaseKeys.has(JSON.stringify([group.projectId,group.section])))
       .sort((a,b)=>a.section.localeCompare(b.section,'ar'));
     projectPurchases.forEach(group=>rows.push({
       projectName:projectNames.get(group.projectId), section:group.section,
       source:'أوامر شراء غير ملغاة', count:group.orderIds.size, amount:r2(group.amount)
     }));
     const contractor = contractorGroups.get(project.id);
-    if(contractor) rows.push({
+    if(showContractors && contractor) rows.push({
       projectName:projectNames.get(project.id), section:'المقاولون',
       source:'سجلات مالية مسجلة', count:contractor.count, amount:r2(contractor.amount)
     });
   });
 
-  const purchaseTotal = [...purchaseGroups.values()].reduce((sum,group)=>sum+group.amount,0);
-  const contractorTotal = [...contractorGroups.values()].reduce((sum,group)=>sum+group.amount,0);
+  const purchaseTotal = selectedPurchaseGroups.reduce((sum,group)=>sum+group.amount,0);
+  const contractorTotal = showContractors ? [...contractorGroups.values()].reduce((sum,group)=>sum+group.amount,0) : 0;
+  const orderIds = new Set(selectedPurchaseGroups.flatMap(group=>[...group.orderIds]));
+  const contractorRecordCount = showContractors ? [...contractorGroups.values()].reduce((sum,group)=>sum+group.count,0) : 0;
   return {
     rows, purchaseTotal:r2(purchaseTotal), contractorTotal:r2(contractorTotal),
-    grandTotal:r2(purchaseTotal+contractorTotal), orderCount:allOrderIds.size,
+    grandTotal:r2(purchaseTotal+contractorTotal), orderCount:orderIds.size,
     contractorRecordCount
   };
 }
@@ -7544,11 +7551,14 @@ function renderActualProjectCostReport(){
   if(!summary || !wrap) return;
   const projectSel = document.getElementById('actualCostProjectFilter');
   const onlyId = projectSel ? projectSel.value : '';
+  const sectionSel = document.getElementById('actualCostSectionFilter');
+  const sectionFilter = sectionSel ? sectionSel.value : '';
+  const sectionName = sectionFilter==='__contractors__' ? 'المقاولون' : sectionFilter || 'كل الأقسام';
   const projectName = onlyId ? (DB.projects.find(p=>p.id===onlyId)||{}).name||'—' : 'كل المشاريع';
-  const data = actualProjectCostReportData(onlyId);
+  const data = actualProjectCostReportData(onlyId,sectionFilter);
 
   summary.innerHTML = `
-    <div class="small-muted" style="margin:2px 0 10px;">النطاق: ${esc(projectName)} | تاريخ التقرير: ${todayStr()} | ${data.orderCount} أمر شراء غير ملغى | ${data.contractorRecordCount} سجل مالي للمقاولين</div>
+    <div class="small-muted" style="margin:2px 0 10px;">النطاق: ${esc(projectName)} | القسم: ${esc(sectionName)} | تاريخ التقرير: ${todayStr()} | ${data.orderCount} أمر شراء غير ملغى | ${data.contractorRecordCount} سجل مالي للمقاولين</div>
     <div class="kpis">
       <div class="kpi"><div class="n mono">${fmt(data.purchaseTotal)}</div><div class="l">أوامر الشراء قبل الضريبة</div></div>
       <div class="kpi"><div class="n mono">${fmt(data.contractorTotal)}</div><div class="l">سجلات المقاولين قبل الضريبة</div></div>
