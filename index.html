@@ -7452,6 +7452,24 @@ function renderReports(){
         <div id="profitabilityWrap"><div class="small-muted">اختر مشروعاً لعرض التقرير</div></div>
       </div>
     </details>
+
+    <details class="report-fold">
+      <summary>11) التكلفة الفعلية للمشروع حسب الأقسام</summary>
+      <div class="card" id="card-actualprojectcost">
+        <h3 class="fold-title" style="margin-top:0;font-size:15px;color:var(--brick-dark);">11) التكلفة الفعلية للمشروع حسب الأقسام</h3>
+        <div class="small-muted no-print" style="margin-bottom:8px;">قيمة أوامر الشراء غير الملغاة حسب تصنيف المادة، مع قسم موحد للمقاولين — كل الأرقام قبل ضريبة القيمة المضافة</div>
+        <div class="toolbar no-print">
+          <select id="actualCostProjectFilter" onchange="renderActualProjectCostReport()">
+            <option value="">كل المشاريع</option>
+            ${DB.projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}
+          </select>
+          <button class="btn sm secondary" onclick="printReportCard('card-actualprojectcost')">${icon('print')} طباعة</button>
+          <button class="btn sm ghost" onclick="exportCsv('actualProjectCostTable','تقرير_التكلفة_حسب_الأقسام')">تصدير CSV</button>
+        </div>
+        <div id="actualCostSummary"></div>
+        <div id="actualCostWrap"></div>
+      </div>
+    </details>
   `;
   enhanceSearchableSelects(el);
   renderCostM2Report();
@@ -7462,6 +7480,100 @@ function renderReports(){
   renderCostPositionReport();
   renderUnplannedPurchasesReport();
   renderProfitabilityReport();
+  renderActualProjectCostReport();
+}
+function actualProjectCostReportData(onlyId){
+  const projects = onlyId ? DB.projects.filter(p=>p.id===onlyId) : DB.projects;
+  const projectIds = new Set(projects.map(p=>p.id));
+  const projectNames = new Map(projects.map(p=>[p.id,p.name||'—']));
+  const purchaseGroups = new Map();
+  const contractorGroups = new Map();
+  const allOrderIds = new Set();
+  let contractorRecordCount = 0;
+
+  DB.purchase_orders.forEach(po=>{
+    if(!projectIds.has(po.project_id) || po.status==='ملغي') return;
+    (Array.isArray(po.items)?po.items:[]).forEach(item=>{
+      const mat = DB.materials.find(m=>m.id===item.material_id);
+      const category = String(mat&&mat.category||'').trim() || 'غير مصنف';
+      const key = JSON.stringify([po.project_id,category]);
+      if(!purchaseGroups.has(key)) purchaseGroups.set(key,{projectId:po.project_id,section:category,amount:0,orderIds:new Set()});
+      const group = purchaseGroups.get(key);
+      group.amount += (Number(item.quantity)||0)*(Number(item.unit_price)||0);
+      group.orderIds.add(po.id);
+      allOrderIds.add(po.id);
+    });
+  });
+
+  DB.contractor_payments.forEach(payment=>{
+    if(!projectIds.has(payment.project_id)) return;
+    if(!contractorGroups.has(payment.project_id)) contractorGroups.set(payment.project_id,{amount:0,count:0});
+    const group = contractorGroups.get(payment.project_id);
+    group.amount += Number(payment.net)||0;
+    group.count++;
+    contractorRecordCount++;
+  });
+
+  const rows = [];
+  projects.forEach(project=>{
+    const projectPurchases = [...purchaseGroups.values()]
+      .filter(group=>group.projectId===project.id)
+      .sort((a,b)=>a.section.localeCompare(b.section,'ar'));
+    projectPurchases.forEach(group=>rows.push({
+      projectName:projectNames.get(group.projectId), section:group.section,
+      source:'أوامر شراء غير ملغاة', count:group.orderIds.size, amount:r2(group.amount)
+    }));
+    const contractor = contractorGroups.get(project.id);
+    if(contractor) rows.push({
+      projectName:projectNames.get(project.id), section:'المقاولون',
+      source:'سجلات مالية مسجلة', count:contractor.count, amount:r2(contractor.amount)
+    });
+  });
+
+  const purchaseTotal = [...purchaseGroups.values()].reduce((sum,group)=>sum+group.amount,0);
+  const contractorTotal = [...contractorGroups.values()].reduce((sum,group)=>sum+group.amount,0);
+  return {
+    rows, purchaseTotal:r2(purchaseTotal), contractorTotal:r2(contractorTotal),
+    grandTotal:r2(purchaseTotal+contractorTotal), orderCount:allOrderIds.size,
+    contractorRecordCount
+  };
+}
+function renderActualProjectCostReport(){
+  const summary = document.getElementById('actualCostSummary');
+  const wrap = document.getElementById('actualCostWrap');
+  if(!summary || !wrap) return;
+  const projectSel = document.getElementById('actualCostProjectFilter');
+  const onlyId = projectSel ? projectSel.value : '';
+  const projectName = onlyId ? (DB.projects.find(p=>p.id===onlyId)||{}).name||'—' : 'كل المشاريع';
+  const data = actualProjectCostReportData(onlyId);
+
+  summary.innerHTML = `
+    <div class="small-muted" style="margin:2px 0 10px;">النطاق: ${esc(projectName)} | تاريخ التقرير: ${todayStr()} | ${data.orderCount} أمر شراء غير ملغى | ${data.contractorRecordCount} سجل مالي للمقاولين</div>
+    <div class="kpis">
+      <div class="kpi"><div class="n mono">${fmt(data.purchaseTotal)}</div><div class="l">أوامر الشراء قبل الضريبة</div></div>
+      <div class="kpi"><div class="n mono">${fmt(data.contractorTotal)}</div><div class="l">سجلات المقاولين قبل الضريبة</div></div>
+      <div class="kpi"><div class="n mono">${fmt(data.grandTotal)}</div><div class="l">إجمالي التكلفة المسجلة قبل الضريبة</div></div>
+    </div>
+    <div class="small-muted" style="margin:0 0 10px;">تُحسب المشتريات من الكمية × سعر الوحدة لكل بند في الأوامر غير الملغاة، مهما كانت حالة التوريد، وتشمل المواد غير المسجلة في الدراسة. ويجمع قسم المقاولين صافي كل السجلات المالية المحفوظة، بما فيها المستخلصات والدفعات المقدمة والإفراجات؛ النظام لا يسجل حالة صرف منفصلة.</div>
+  `;
+
+  wrap.innerHTML = `
+    <div class="table-scroll">
+    <table id="actualProjectCostTable">
+      <thead><tr><th>المشروع</th><th>القسم</th><th>مصدر التكلفة</th><th>عدد السجلات</th><th>التكلفة قبل الضريبة</th></tr></thead>
+      <tbody>
+        ${data.rows.length?data.rows.map(row=>`<tr>
+          <td>${esc(row.projectName)}</td>
+          <td>${esc(row.section)}</td>
+          <td>${esc(row.source)}</td>
+          <td class="mono">${row.count}</td>
+          <td class="mono">${fmt(row.amount)}</td>
+        </tr>`).join(''):`<tr class="empty-row"><td colspan="5">لا توجد أوامر شراء أو سجلات مالية للمقاولين في هذا النطاق</td></tr>`}
+        ${data.rows.length?`<tr style="font-weight:800;background:rgba(234,223,196,0.35);"><td colspan="4">الإجمالي العام قبل الضريبة</td><td class="mono">${fmt(data.grandTotal)}</td></tr>`:''}
+      </tbody>
+    </table>
+    </div>
+  `;
 }
 function renderSupplierUsageReport(){
   const wrap = document.getElementById('supplierUsageWrap');
