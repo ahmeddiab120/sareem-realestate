@@ -351,6 +351,14 @@ thead th{
   white-space:nowrap;
   letter-spacing:0.2px;
 }
+.contractor-details-table thead th{
+  white-space:normal;
+  overflow-wrap:anywhere;
+  min-width:86px;
+  max-width:148px;
+  line-height:1.4;
+  vertical-align:bottom;
+}
 tbody td{
   padding:10px;
   border-bottom:1px solid var(--glass-border-soft);
@@ -7595,7 +7603,7 @@ function openActualCostSectionDetail(encodedProjectId, encodedSection, isContrac
     const grouped = new Map();
     (DB.contractor_payments||[]).filter(p=>p.project_id===projectId).forEach(payment=>{
       const key = payment.contractor_id || '__unassigned__';
-      if(!grouped.has(key)) grouped.set(key,{contractor:contractorById.get(key),abstractCount:0,abstractNet:0,releaseRefundNet:0,heldDeductions:0,totalNet:0});
+      if(!grouped.has(key)) grouped.set(key,{contractor:contractorById.get(key),abstractCount:0,abstractNet:0,releaseRefundNet:0,retentionAndAdvanceHeld:0,retentionReleased:0,manualDeductionBalance:0,heldBalance:0,totalNet:0});
       const row = grouped.get(key);
       const net = Number(payment.net)||0;
       row.totalNet += net;
@@ -7605,28 +7613,34 @@ function openActualCostSectionDetail(encodedProjectId, encodedSection, isContrac
         const manualRefund = Math.max(0,-(Number(payment.manual_ded)||0));
         row.releaseRefundNet += retentionRelease+manualRefund;
         row.abstractNet += net-retentionRelease-manualRefund;
-        row.heldDeductions += Math.max(0,Number(payment.advance_ded)||0)
-          + Math.max(0,Number(payment.retention_ded)||0)
-          + Math.max(0,Number(payment.manual_ded)||0);
+        row.retentionAndAdvanceHeld += Math.max(0,Number(payment.advance_ded)||0)
+          + Math.max(0,Number(payment.retention_ded)||0);
+        row.retentionReleased += retentionRelease;
+        row.manualDeductionBalance += Number(payment.manual_ded)||0;
       }else if(payment.kind==='release'){
-        row.releaseRefundNet += (Number(payment.gross)||0)+Math.max(0,-(Number(payment.manual_ded)||0));
+        const manualRefund = Math.max(0,-(Number(payment.manual_ded)||0));
+        row.releaseRefundNet += (Number(payment.gross)||0)+manualRefund;
+        row.retentionReleased += Number(payment.gross)||0;
+        row.manualDeductionBalance += Number(payment.manual_ded)||0;
       }
+      row.heldBalance = Math.max(0,row.retentionAndAdvanceHeld-row.retentionReleased)
+        + Math.max(0,row.manualDeductionBalance);
     });
     const rows = [...grouped.values()].map(row=>({...row,name:row.contractor&&row.contractor.name||'مقاول غير محدد'}))
       .sort((a,b)=>a.name.localeCompare(b.name,'ar'));
     const abstractCount = rows.reduce((sum,row)=>sum+row.abstractCount,0);
     const abstractNet = rows.reduce((sum,row)=>sum+row.abstractNet,0);
     const releaseRefundNet = rows.reduce((sum,row)=>sum+row.releaseRefundNet,0);
-    const heldDeductions = rows.reduce((sum,row)=>sum+row.heldDeductions,0);
+    const heldBalance = rows.reduce((sum,row)=>sum+row.heldBalance,0);
     const totalNet = rows.reduce((sum,row)=>sum+row.totalNet,0);
     openModal(`
       <h3>سجلات المقاولين — ${esc(project.name||'—')}</h3>
-      <div class="modal-sub">تجميع حسب المقاول. صافي المستخلصات هنا بعد استبعاد أي إفراج محتجز أو رد خصم مضاف إليه، وتظهر هذه الإضافات منفصلة لتجنب تكرار احتسابها. إجمالي المحتجز والخصومات هو مجموع استرداد المقدم والمحتجز والخصم اليدوي الموجب. القيم من السجلات المحفوظة قبل الضريبة ولا تثبت وحدها الصرف النقدي.</div>
-      <div class="kpis" style="margin:12px 0;"><div class="kpi"><div class="n mono">${abstractCount}</div><div class="l">عدد المستخلصات</div></div><div class="kpi"><div class="n mono">${fmt(abstractNet)}</div><div class="l">صافي المستخلصات دون الإفراجات ورد الخصومات</div></div><div class="kpi"><div class="n mono">${fmt(releaseRefundNet)}</div><div class="l">صافي الإفراجات ورد الخصومات</div></div><div class="kpi"><div class="n mono">${fmt(heldDeductions)}</div><div class="l">إجمالي المحتجز والخصومات</div></div><div class="kpi"><div class="n mono">${fmt(totalNet)}</div><div class="l">إجمالي صافي السجلات</div></div></div>
-      <div class="table-scroll"><table>
-        <thead><tr><th>المقاول</th><th>عدد المستخلصات</th><th>صافي المستخلصات دون الإفراجات ورد الخصومات</th><th>صافي الإفراجات ورد الخصومات</th><th>إجمالي المحتجز والخصومات</th><th>إجمالي صافي السجلات</th></tr></thead>
-        <tbody>${rows.length?rows.map(row=>`<tr><td>${esc(row.name)}</td><td class="mono">${row.abstractCount}</td><td class="mono">${fmt(row.abstractNet)}</td><td class="mono">${fmt(row.releaseRefundNet)}</td><td class="mono">${fmt(row.heldDeductions)}</td><td class="mono">${fmt(row.totalNet)}</td></tr>`).join(''):`<tr class="empty-row"><td colspan="6">لا توجد سجلات مالية للمقاولين في هذا المشروع</td></tr>`}</tbody>
-        ${rows.length?`<tfoot><tr style="font-weight:800;"><td>الإجمالي</td><td class="mono">${abstractCount}</td><td class="mono">${fmt(abstractNet)}</td><td class="mono">${fmt(releaseRefundNet)}</td><td class="mono">${fmt(heldDeductions)}</td><td class="mono">${fmt(totalNet)}</td></tr></tfoot>`:''}
+      <div class="modal-sub">تجميع حسب المقاول. صافي المستخلصات هنا بعد استبعاد أي إفراج محتجز أو رد خصم مضاف إليه، وتظهر هذه الإضافات منفصلة لتجنب تكرار احتسابها. الرصيد المتبقي يجمع المحتجز واسترداد المقدم بعد الإفراج، والخصومات اليدوية بعد الرد. القيم من السجلات المحفوظة قبل الضريبة ولا تثبت وحدها الصرف النقدي.</div>
+      <div class="kpis" style="margin:12px 0;"><div class="kpi"><div class="n mono">${abstractCount}</div><div class="l">عدد المستخلصات</div></div><div class="kpi"><div class="n mono">${fmt(abstractNet)}</div><div class="l">صافي المستخلصات دون الإفراجات ورد الخصومات</div></div><div class="kpi"><div class="n mono">${fmt(releaseRefundNet)}</div><div class="l">صافي الإفراجات ورد الخصومات</div></div><div class="kpi"><div class="n mono">${fmt(heldBalance)}</div><div class="l">الرصيد المتبقي للمحتجز والخصومات</div></div><div class="kpi"><div class="n mono">${fmt(totalNet)}</div><div class="l">إجمالي صافي السجلات</div></div></div>
+      <div class="table-scroll"><table class="contractor-details-table">
+        <thead><tr><th>المقاول</th><th>عدد المستخلصات</th><th>صافي المستخلصات دون الإفراجات ورد الخصومات</th><th>صافي الإفراجات ورد الخصومات</th><th>الرصيد المتبقي للمحتجز والخصومات</th><th>إجمالي صافي السجلات</th></tr></thead>
+        <tbody>${rows.length?rows.map(row=>`<tr><td>${esc(row.name)}</td><td class="mono">${row.abstractCount}</td><td class="mono">${fmt(row.abstractNet)}</td><td class="mono">${fmt(row.releaseRefundNet)}</td><td class="mono">${fmt(row.heldBalance)}</td><td class="mono">${fmt(row.totalNet)}</td></tr>`).join(''):`<tr class="empty-row"><td colspan="6">لا توجد سجلات مالية للمقاولين في هذا المشروع</td></tr>`}</tbody>
+        ${rows.length?`<tfoot><tr style="font-weight:800;"><td>الإجمالي</td><td class="mono">${abstractCount}</td><td class="mono">${fmt(abstractNet)}</td><td class="mono">${fmt(releaseRefundNet)}</td><td class="mono">${fmt(heldBalance)}</td><td class="mono">${fmt(totalNet)}</td></tr></tfoot>`:''}
       </table></div>
       <div class="modal-actions"><button type="button" class="btn ghost" onclick="closeModal()">إغلاق</button></div>
     `,true);
