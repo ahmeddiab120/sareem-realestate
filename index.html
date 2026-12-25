@@ -7570,20 +7570,45 @@ function renderActualProjectCostReport(){
   wrap.innerHTML = `
     <div class="table-scroll">
     <table id="actualProjectCostTable">
-      <thead><tr><th>المشروع</th><th>القسم</th><th>مصدر التكلفة</th><th>عدد أوامر الشراء / السجلات</th><th>التكلفة قبل الضريبة</th></tr></thead>
+      <thead><tr><th>المشروع</th><th>القسم</th><th>مصدر التكلفة</th><th>التكلفة قبل الضريبة</th></tr></thead>
       <tbody>
         ${data.rows.length?data.rows.map(row=>`<tr>
           <td>${esc(row.projectName)}</td>
-          <td>${esc(row.section)}</td>
+          <td><button type="button" class="btn sm ghost" style="cursor:pointer;" title="اضغط لعرض التفاصيل" onclick="openActualCostSectionDetail('${encodeURIComponent(row.projectId).replace(/'/g,'%27')}','${encodeURIComponent(row.section).replace(/'/g,'%27')}',${row.source==='سجلات مالية مسجلة'})">${esc(row.section)}</button></td>
           <td>${esc(row.source)}</td>
-          <td class="mono">${row.source==='أوامر شراء غير ملغاة'?`<button type="button" class="btn sm ghost" style="min-width:42px;cursor:pointer;" title="عرض أوامر الشراء" onclick="openActualCostPurchaseOrders('${encodeURIComponent(row.projectId).replace(/'/g,'%27')}','${encodeURIComponent(row.section).replace(/'/g,'%27')}')">${row.count}</button>`:row.count}</td>
           <td class="mono">${fmt(row.amount)}</td>
-        </tr>`).join(''):`<tr class="empty-row"><td colspan="5">لا توجد أوامر شراء أو سجلات مالية للمقاولين في هذا النطاق</td></tr>`}
-        ${data.rows.length?`<tr style="font-weight:800;background:rgba(234,223,196,0.35);"><td colspan="4">الإجمالي العام قبل الضريبة</td><td class="mono">${fmt(data.grandTotal)}</td></tr>`:''}
+        </tr>`).join(''):`<tr class="empty-row"><td colspan="4">لا توجد أوامر شراء أو سجلات مالية للمقاولين في هذا النطاق</td></tr>`}
+        ${data.rows.length?`<tr style="font-weight:800;background:rgba(234,223,196,0.35);"><td colspan="3">الإجمالي العام قبل الضريبة</td><td class="mono">${fmt(data.grandTotal)}</td></tr>`:''}
       </tbody>
     </table>
     </div>
   `;
+}
+function openActualCostSectionDetail(encodedProjectId, encodedSection, isContractor){
+  const projectId = decodeURIComponent(encodedProjectId||'');
+  const section = decodeURIComponent(encodedSection||'');
+  if(isContractor){
+    const project = DB.projects.find(p=>p.id===projectId);
+    if(!project){ toast('المشروع غير موجود'); return; }
+    const contractors = (DB.project_contractors||[]).filter(c=>c.project_id===projectId);
+    const contractorById = new Map(contractors.map(c=>[c.id,c]));
+    const records = (DB.contractor_payments||[]).filter(p=>contractorById.has(p.contractor_id))
+      .map(p=>({payment:p,contractor:contractorById.get(p.contractor_id)}))
+      .sort((a,b)=>String(b.payment.pdate||'').localeCompare(String(a.payment.pdate||'')));
+    const total = records.reduce((sum,row)=>sum+(Number(row.payment.net)||0),0);
+    openModal(`
+      <h3>سجلات المقاولين — ${esc(project.name||'—')}</h3>
+      <div class="modal-sub">${records.length} سجل مالي محفوظ. صافي السجلات قبل الضريبة؛ لا يعني ذلك إثبات الصرف النقدي.</div>
+      <div class="kpis" style="margin:12px 0;"><div class="kpi"><div class="n mono">${records.length}</div><div class="l">عدد السجلات المالية</div></div><div class="kpi"><div class="n mono">${fmt(total)}</div><div class="l">مجموع الصافي قبل الضريبة</div></div></div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>المقاول</th><th>التاريخ</th><th>النوع</th><th>البيان</th><th>الإجمالي</th><th>الصافي قبل الضريبة</th></tr></thead>
+        <tbody>${records.length?records.map(row=>`<tr><td>${esc(row.contractor.name||'—')}</td><td class="mono">${esc(row.payment.pdate||'—')}</td><td>${esc(PAY_KINDS[row.payment.kind]||row.payment.kind||'—')}</td><td>${esc(row.payment.description||'—')}</td><td class="mono">${fmt(row.payment.gross)}</td><td class="mono">${fmt(row.payment.net)}</td></tr>`).join(''):`<tr class="empty-row"><td colspan="6">لا توجد سجلات مالية للمقاولين في هذا المشروع</td></tr>`}</tbody>
+      </table></div>
+      <div class="modal-actions"><button type="button" class="btn ghost" onclick="closeModal()">إغلاق</button></div>
+    `,true);
+    return;
+  }
+  openActualCostPurchaseOrders(encodeURIComponent(projectId),encodeURIComponent(section));
 }
 function openActualCostPurchaseOrders(encodedProjectId, encodedSection){
   const projectId = decodeURIComponent(encodedProjectId||'');
