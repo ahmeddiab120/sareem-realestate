@@ -7572,9 +7572,9 @@ function renderActualProjectCostReport(){
     <table id="actualProjectCostTable">
       <thead><tr><th>المشروع</th><th>القسم</th><th>مصدر التكلفة</th><th>التكلفة قبل الضريبة</th></tr></thead>
       <tbody>
-        ${data.rows.length?data.rows.map(row=>`<tr>
+        ${data.rows.length?data.rows.map(row=>`<tr onclick="openActualCostSectionDetail('${encodeURIComponent(row.projectId).replace(/'/g,'%27')}','${encodeURIComponent(row.section).replace(/'/g,'%27')}',${row.source==='سجلات مالية مسجلة'})" style="cursor:pointer;" title="اضغط في أي مكان على الصف لعرض التفاصيل">
           <td>${esc(row.projectName)}</td>
-          <td><button type="button" class="btn sm ghost" style="cursor:pointer;" title="اضغط لعرض التفاصيل" onclick="openActualCostSectionDetail('${encodeURIComponent(row.projectId).replace(/'/g,'%27')}','${encodeURIComponent(row.section).replace(/'/g,'%27')}',${row.source==='سجلات مالية مسجلة'})">${esc(row.section)}</button></td>
+          <td>${esc(row.section)}</td>
           <td>${esc(row.source)}</td>
           <td class="mono">${fmt(row.amount)}</td>
         </tr>`).join(''):`<tr class="empty-row"><td colspan="4">لا توجد أوامر شراء أو سجلات مالية للمقاولين في هذا النطاق</td></tr>`}
