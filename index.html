@@ -7243,7 +7243,7 @@ function renderReports(){
       <summary>4) تقرير استخدام الموردين</summary>
       <div class="card" id="card-supplierusage">
         <h3 class="fold-title" style="margin-top:0;font-size:15px;color:var(--brick-dark);">4) تقرير استخدام الموردين</h3>
-        <div class="small-muted no-print" style="margin-bottom:8px;">عدد المواد وقيمة أوامر الشراء الصادرة لكل مورد — فلتر المشروع يحدد أوامر الشراء وقيمتها فقط، أما عدد المواد وسجلات الأسعار فهي على قاعدة البيانات كلها. فلتر القسم يحسب مواد ذلك القسم في كل الأعمدة، وتصبح قيمة أوامر الشراء هي قيمة بنود القسم المختار وحدها دون باقي بنود الأمر</div>
+        <div class="small-muted no-print" style="margin-bottom:8px;">عدد المواد وقيمة أوامر الشراء الصادرة لكل مورد — فلتر المشروع يحدد أوامر الشراء وقيمتها فقط، أما عدد المواد وسجلات الأسعار فهي على قاعدة البيانات كلها. فلتر القسم يحسب مواد ذلك القسم في كل الأعمدة، وتصبح قيمة أوامر الشراء هي قيمة بنود القسم المختار وحدها دون باقي بنود الأمر. يمكن اختيار مورد بعينه من الموردين ذوي أوامر الشراء غير الملغاة ضمن المشروع والقسم المحددين.</div>
         <div class="toolbar no-print">
           <input type="text" id="supplierUsageSearch" placeholder="بحث بالاسم أو الكود أو ما يوفّره..." oninput="renderSupplierUsageReport()">
           <select id="supplierUsageProjFilter" onchange="renderSupplierUsageReport()">
@@ -7256,8 +7256,9 @@ function renderReports(){
           </select>
           <select id="supplierUsageStateFilter" onchange="renderSupplierUsageReport()">
             <option value="">كل الموردين</option>
-            <option value="has">لهم أوامر شراء</option>
-            <option value="none">ليس لهم أوامر شراء</option>
+            <option value="has">لهم أوامر شراء غير ملغاة</option>
+            <option value="none">ليس لهم أوامر شراء غير ملغاة</option>
+            <optgroup id="supplierUsagePurchasedOptions" label="اختيار مورد تم الشراء منه"></optgroup>
           </select>
           <button class="btn sm ghost" onclick="clearSupplierUsageFilters()">مسح الفلاتر</button>
           <button class="btn sm secondary" onclick="printReportCard('card-supplierusage')">${icon('print')} طباعة</button>
@@ -7695,11 +7696,29 @@ function renderSupplierUsageReport(){
   const projSel = document.getElementById('supplierUsageProjFilter');
   const onlyId = projSel ? projSel.value : '';
   const stateSel = document.getElementById('supplierUsageStateFilter');
-  const state = stateSel ? stateSel.value : '';
-  const stateName = state==='has' ? 'لهم أوامر شراء' : (state==='none' ? 'ليس لهم أوامر شراء' : 'كل الموردين');
   const catSel = document.getElementById('supplierUsageCatFilter');
   const cat = catSel ? catSel.value : '';
   const catIds = cat ? new Set(DB.materials.filter(m=>m.category===cat).map(m=>m.id)) : null;
+  const purchasedSupplierIds = new Set();
+  DB.purchase_orders.forEach(po=>{
+    if(po.status==='ملغي' || (onlyId && po.project_id!==onlyId)) return;
+    if((po.items||[]).some(item=>!catIds || catIds.has(item.material_id))) purchasedSupplierIds.add(po.supplier_id);
+  });
+  const purchasedSuppliers = DB.suppliers.filter(s=>purchasedSupplierIds.has(s.id))
+    .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar'));
+  const currentFilter = stateSel ? stateSel.value : '';
+  const selectedSupplierId = currentFilter.startsWith('supplier:') ? currentFilter.slice('supplier:'.length) : '';
+  const state = selectedSupplierId && !purchasedSupplierIds.has(selectedSupplierId) ? '' : currentFilter;
+  const purchasedOptions = document.getElementById('supplierUsagePurchasedOptions');
+  if(purchasedOptions) purchasedOptions.innerHTML = purchasedSuppliers.map(s=>`<option value="supplier:${esc(s.id)}">${esc(s.name||'مورد بلا اسم')}</option>`).join('');
+  if(stateSel) stateSel.value = state;
+  const supplierFilterId = state.startsWith('supplier:') ? state.slice('supplier:'.length) : '';
+  const selectedSupplier = supplierFilterId ? DB.suppliers.find(s=>s.id===supplierFilterId) : null;
+  const stateName = selectedSupplier ? `المورد: ${selectedSupplier.name}`
+    : state==='has' ? 'لهم أوامر شراء غير ملغاة'
+    : state==='none' ? 'ليس لهم أوامر شراء غير ملغاة' : 'كل الموردين';
+  const filterSummary = selectedSupplier ? `المورد المحدد: ${selectedSupplier.name}`
+    : `حالة أوامر الشراء: ${stateName}`;
   const searchEl = document.getElementById('supplierUsageSearch');
   const q = searchEl ? searchEl.value.trim().toLowerCase() : '';
   const scopeName = onlyId ? (DB.projects.find(p=>p.id===onlyId)||{}).name || '' : '';
@@ -7710,7 +7729,7 @@ function renderSupplierUsageReport(){
     // only the two order columns follow the project filter — the price data behind
     // the other three is company-wide, and narrowing it too would need a date the
     // order does not carry
-    const pos = DB.purchase_orders.filter(po=> po.supplier_id===s.id && (!onlyId || po.project_id===onlyId));
+    const pos = DB.purchase_orders.filter(po=> po.supplier_id===s.id && po.status!=='ملغي' && (!onlyId || po.project_id===onlyId));
     // an order can mix sections, so a section filter values only its own lines
     const poLines = pos
       .map(po=> ({lines: catIds ? (po.items||[]).filter(it=> catIds.has(it.material_id)) : (po.items||[])}))
@@ -7727,16 +7746,17 @@ function renderSupplierUsageReport(){
   // a section filter can empty the list even when the database is full, and the
   // empty message must not then claim there is no supplier data at all
   const hasAnyData = DB.suppliers.some(s=> DB.prices.some(p=>p.supplier_id===s.id)
-    || DB.purchase_orders.some(po=>po.supplier_id===s.id));
+    || DB.purchase_orders.some(po=>po.supplier_id===s.id && po.status!=='ملغي'));
   const rows = listed
     .filter(r=> !q || String(r.s.name||'').toLowerCase().includes(q)
       || String(r.s.code||'').toLowerCase().includes(q)
       || String(r.s.materials_provided||'').toLowerCase().includes(q))
-    .filter(r=> state==='has' ? r.poCount>0 : (state==='none' ? r.poCount===0 : true))
+    .filter(r=> supplierFilterId ? r.s.id===supplierFilterId
+      : state==='has' ? r.poCount>0 : (state==='none' ? r.poCount===0 : true))
     .sort((a,b)=> b.poValue-a.poValue || b.materials-a.materials);
 
   wrap.innerHTML = `
-    <div class="small-muted" style="margin-bottom:10px;">النطاق: ${onlyId? esc(scopeName) : 'كل المشاريع'} (يشمل عمودي أوامر الشراء وقيمتهما فقط) | القسم: ${cat? esc(cat) : 'كل الأقسام'} | البحث: ${q? esc(q) : '—'} | حالة أوامر الشراء: ${stateName} | تاريخ التقرير: ${todayStr()} | عدد الموردين: ${rows.length}</div>
+    <div class="small-muted" style="margin-bottom:10px;">النطاق: ${onlyId? esc(scopeName) : 'كل المشاريع'} (يشمل عمودي أوامر الشراء وقيمتهما فقط) | القسم: ${cat? esc(cat) : 'كل الأقسام'} | البحث: ${q? esc(q) : '—'} | ${filterSummary} | تاريخ التقرير: ${todayStr()} | عدد الموردين: ${rows.length}</div>
     <div class="table-scroll">
     <table id="supplierUsageTable">
       <thead><tr><th>المورد</th><th>عدد المواد</th><th>سجلات الأسعار</th><th>الأقل سعراً في</th><th>أوامر الشراء</th><th>قيمة أوامر الشراء</th></tr></thead>
