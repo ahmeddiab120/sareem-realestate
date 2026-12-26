@@ -939,9 +939,11 @@ select#activeProjectSelect option{background:#33291F;color:#F3ECDD;text-align:ce
   .po-doc-sec{break-after:avoid;page-break-after:avoid;}
   .po-doc-totals,.po-doc-sign{break-inside:avoid;page-break-inside:avoid;}
   body.printing-doc .supplier-print-order{break-inside:avoid;page-break-inside:avoid;}
-  body.printing-doc .supplier-print-line{display:inline-block;vertical-align:top;width:100%;box-sizing:border-box;break-inside:avoid !important;page-break-inside:avoid !important;-webkit-column-break-inside:avoid;border:1px solid #999;padding:7px 8px;margin:0 0 3px;}
-  body.printing-doc .supplier-print-line-name{font-weight:800;margin-bottom:3px;}
-  body.printing-doc .supplier-print-line-meta{display:flex;justify-content:space-between;gap:5px 12px;flex-wrap:wrap;font-size:11.5px;}
+  body.printing-doc .supplier-print-table{width:100%;table-layout:fixed;border-collapse:collapse;}
+  body.printing-doc .supplier-print-table thead{display:table-header-group;}
+  body.printing-doc .supplier-print-table tr,
+  body.printing-doc .supplier-print-table th,
+  body.printing-doc .supplier-print-table td{break-inside:avoid !important;page-break-inside:avoid !important;-webkit-column-break-inside:avoid;}
   body.printing-doc .supplier-print-order-title{break-after:avoid;page-break-after:avoid;}
 }
 
@@ -7844,10 +7846,9 @@ function printSupplierUsageOrders(encodedSupplierId){
     <div class="divider"></div>
     <div class="po-doc-meta"><div><b>المشروع:</b> ${onlyId?esc((DB.projects.find(p=>p.id===onlyId)||{}).name||'—'):'كل المشاريع'}</div><div><b>القسم:</b> ${cat?esc(cat):'كل الأقسام'}</div><div><b>عدد الأوامر:</b> ${orders.length}</div></div>
     ${orders.map(({po,items})=>`<section class="supplier-print-order"><div class="po-doc-sec supplier-print-order-title">أمر ${esc(po.po_number||po.id||'—')} — ${esc(po.order_date||'—')} — ${esc(po.status||'—')}</div>
-      <div class="supplier-print-lines">${items.map(it=>{const m=DB.materials.find(x=>x.id===it.material_id);return `<article class="supplier-print-line">
-        <div class="supplier-print-line-name">${esc(m&&(m.name_ar||m.name)?(m.name_ar||m.name):'مادة غير مسجلة')}</div>
-        <div class="supplier-print-line-meta"><span>القسم: ${esc(m&&m.category?m.category:'—')}</span><span>الكمية: ${fmt(it.quantity)} ${esc(it.unit||m&&m.unit||'')}</span><span>سعر الوحدة: ${fmt(it.unit_price)} ر.س</span><b>الإجمالي: ${fmt((Number(it.quantity)||0)*(Number(it.unit_price)||0))} ر.س</b></div>
-      </article>`;}).join('')}</div><div class="po-doc-totals"><div class="row"><span>قبل الضريبة</span><b>${fmt(poNetTotal(items))} ر.س</b></div><div class="row grand"><span>شامل الضريبة</span><b>${fmt(poGrossOf(poNetTotal(items)))} ر.س</b></div></div></section>`).join('')}
+      <table class="po-doc-table supplier-print-table"><thead><tr><th>المادة</th><th>القسم</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>
+      ${items.map(it=>{const m=DB.materials.find(x=>x.id===it.material_id);return `<tr><td>${esc(m&&(m.name_ar||m.name)?(m.name_ar||m.name):'مادة غير مسجلة')}</td><td>${esc(m&&m.category?m.category:'—')}</td><td>${fmt(it.quantity)} ${esc(it.unit||m&&m.unit||'')}</td><td>${fmt(it.unit_price)}</td><td>${fmt((Number(it.quantity)||0)*(Number(it.unit_price)||0))}</td></tr>`;}).join('')}
+      </tbody></table><div class="po-doc-totals"><div class="row"><span>قبل الضريبة</span><b>${fmt(poNetTotal(items))} ر.س</b></div><div class="row grand"><span>شامل الضريبة</span><b>${fmt(poGrossOf(poNetTotal(items)))} ر.س</b></div></div></section>`).join('')}
     <div class="po-doc-totals"><div class="row grand"><span>الإجمالي الكلي شامل الضريبة</span><b>${fmt(grossTotal)} ر.س</b></div></div></div>`;
   enterPrintMode('printing-doc');window.print();
 }
