@@ -993,6 +993,14 @@ select#activeProjectSelect option{background:#33291F;color:#F3ECDD;text-align:ce
 .po-doc-totals{margin:8px 0 16px;max-width:320px;margin-inline-start:auto;text-align:left;}
 .po-doc-totals .row{display:flex;justify-content:space-between;gap:16px;padding:3px 0;font-size:13px;}
 .po-doc-totals .row.grand{font-weight:800;font-size:15px;border-top:1px solid #999;margin-top:6px;padding-top:8px;}
+.supplier-po-summary{padding:10px 12px;margin-bottom:10px;border-radius:12px;background:rgba(234,223,196,.5);line-height:1.9;}
+.supplier-po-card{margin:10px 0;padding:12px;border:1px solid var(--glass-border);border-radius:14px;background:rgba(255,255,255,.45);}
+.supplier-po-head{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-bottom:10px;line-height:1.6;}
+.supplier-po-status{padding:2px 8px;border-radius:999px;background:rgba(143,61,34,.1);}
+.supplier-po-line{padding:10px 0;border-top:1px solid var(--glass-border);}
+.supplier-po-material{font-weight:800;color:var(--brick-dark);font-size:15px;overflow-wrap:anywhere;margin-bottom:6px;}
+.supplier-po-line-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px;font-size:13px;line-height:1.6;}
+.supplier-po-totals{text-align:left;margin-top:8px;padding-top:8px;border-top:1px solid var(--glass-border);line-height:1.9;}
 
 [hidden]{display:none !important;}
 
@@ -1276,9 +1284,12 @@ button, .tab-btn, .icon-btn, .userchip{touch-action:manipulation;-webkit-user-se
   tbody td{padding:9px 8px;}
   .modal-overlay{padding:12px 10px calc(12px + env(safe-area-inset-bottom,0px));}
   .modal{padding:18px 14px;border-radius:16px;}
+  .modal.wide:has(.supplier-po-card){max-width:100%;width:100%;padding:16px 12px;}
   .modal-actions{flex-direction:column-reverse;}
   .modal-actions .btn{width:100%;}
   .po-totals, .po-doc-totals{max-width:100%;}
+  .supplier-po-line-meta{grid-template-columns:minmax(0,1fr);gap:3px;}
+  .supplier-po-card{padding:10px;}
   .po-items-table{min-width:680px;}
   .searchable-item{padding:12px;font-size:15px;}
   .searchable-list{max-height:45vh;max-height:45dvh;}
@@ -7755,7 +7766,7 @@ function renderSupplierUsageReport(){
     <div class="small-muted" style="margin-bottom:10px;">النطاق: ${onlyId? esc(scopeName) : 'كل المشاريع'} (يشمل عمودي أوامر الشراء وقيمتهما فقط) | القسم: ${cat? esc(cat) : 'كل الأقسام'} | البحث: ${q? esc(q) : '—'} | ${filterSummary} | تاريخ التقرير: ${todayStr()} | عدد الموردين: ${rows.length}</div>
     <div class="table-scroll">
     <table id="supplierUsageTable">
-      <thead><tr><th>المورد</th><th>عدد المواد</th><th>سجلات الأسعار</th><th>الأقل سعراً في</th><th>أوامر الشراء</th><th>قيمة أوامر الشراء</th></tr></thead>
+      <thead><tr><th>المورد</th><th>عدد المواد</th><th>سجلات الأسعار</th><th>الأقل سعراً في</th><th>أوامر الشراء</th><th>قيمة أوامر الشراء</th><th class="no-print">إجراء</th></tr></thead>
       <tbody>
         ${rows.length? rows.map(r=>`<tr class="supplier-usage-clickable" role="button" tabindex="0" title="اضغط لعرض أوامر الشراء" onclick="openSupplierUsageOrders('${encodeURIComponent(r.s.id).replace(/'/g,'%27')}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSupplierUsageOrders('${encodeURIComponent(r.s.id).replace(/'/g,'%27')}')}">
           <td>${esc(r.s.name)} <span class="small-muted" aria-hidden="true">›</span></td>
@@ -7764,7 +7775,8 @@ function renderSupplierUsageReport(){
           <td class="mono">${r.lowestCount} مادة</td>
           <td class="mono">${r.poCount}</td>
           <td class="mono">${fmt(r.poValue)}</td>
-        </tr>`).join('') : `<tr class="empty-row"><td colspan="6">${hasAnyData? 'لا يوجد موردون مطابقون للفلاتر المختارة' : 'لا توجد بيانات موردين بعد'}</td></tr>`}
+          <td class="no-print"><button type="button" class="icon-btn" title="طباعة أوامر شراء المورد" aria-label="طباعة أوامر شراء المورد" onclick="event.stopPropagation();printSupplierUsageOrders('${encodeURIComponent(r.s.id).replace(/'/g,'%27')}')">${icon('print')}</button></td>
+        </tr>`).join('') : `<tr class="empty-row"><td colspan="7">${hasAnyData? 'لا يوجد موردون مطابقون للفلاتر المختارة' : 'لا توجد بيانات موردين بعد'}</td></tr>`}
       </tbody>
     </table>
     </div>
@@ -7787,24 +7799,45 @@ function openSupplierUsageOrders(encodedSupplierId){
   const projectName=onlyId?(DB.projects.find(p=>p.id===onlyId)||{}).name||'':'';
   const total=orders.reduce((sum,x)=>sum+poGrossOf(poNetTotal(x.items)),0);
   openModal(`
-    <h3>أوامر شراء المورد: ${esc(supplier.name||'مورد بلا اسم')}</h3>
-    <div class="small-muted" style="margin-bottom:10px;">المشروع: ${onlyId?esc(projectName):'كل المشاريع'} | القسم: ${cat?esc(cat):'كل الأقسام'} | الأوامر غير الملغاة فقط</div>
-    <div class="small-muted" style="margin-bottom:10px;">عدد الأوامر: ${orders.length} | إجمالي قيمة البنود المعروضة شامل الضريبة: <b>${fmt(total)} ر.س</b></div>
+    <h3 style="margin-top:0;">أوامر شراء المورد: ${esc(supplier.name||'مورد بلا اسم')}</h3>
+    <div class="small-muted" style="margin-bottom:10px;line-height:1.8;">المشروع: ${onlyId?esc(projectName):'كل المشاريع'} | القسم: ${cat?esc(cat):'كل الأقسام'} | الأوامر غير الملغاة فقط</div>
+    <div class="supplier-po-summary">عدد الأوامر: ${orders.length}<br>إجمالي قيمة البنود المعروضة شامل الضريبة: <b>${fmt(total)} ر.س</b></div>
     ${orders.length?orders.map(({po,items})=>{
       const net=poNetTotal(items), gross=poGrossOf(net);
       const project=(DB.projects.find(p=>p.id===po.project_id)||{}).name||'—';
       const orderNo=po.po_number||po.id||'—';
       const date=po.order_date||'—';
-      return `<div class="card" style="margin:10px 0;padding:12px;">
-        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><b>أمر ${esc(orderNo)}</b><span>${esc(date)}</span><span>${esc(po.status||'—')}</span><span>${esc(project)}</span></div>
-        <div class="table-scroll"><table><thead><tr><th>المادة</th><th>القسم</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>
-          ${items.map(it=>{const m=DB.materials.find(x=>x.id===it.material_id);return `<tr><td>${esc(m?m.name:'مادة غير مسجلة')}</td><td>${esc(m&&m.category?m.category:'—')}</td><td class="mono">${fmt(it.quantity)}</td><td class="mono">${fmt(it.unit_price)}</td><td class="mono">${fmt((Number(it.quantity)||0)*(Number(it.unit_price)||0))}</td></tr>`;}).join('')}
-        </tbody></table></div>
-        <div style="text-align:left;margin-top:8px;">قيمة البنود قبل الضريبة: <b>${fmt(net)} ر.س</b> | شامل الضريبة (15%): <b>${fmt(gross)} ر.س</b></div>
-      </div>`;
+      return `<section class="supplier-po-card">
+        <div class="supplier-po-head"><b>أمر ${esc(orderNo)}</b><span>${esc(date)}</span><span class="supplier-po-status">${esc(po.status||'—')}</span><span>${esc(project)}</span></div>
+        <div class="supplier-po-lines">${items.map(it=>{const m=DB.materials.find(x=>x.id===it.material_id);const line=(Number(it.quantity)||0)*(Number(it.unit_price)||0);return `<article class="supplier-po-line">
+          <div class="supplier-po-material">${esc(m&&(m.name_ar||m.name)?(m.name_ar||m.name):'مادة غير مسجلة')}</div>
+          <div class="supplier-po-line-meta"><span>القسم: ${esc(m&&m.category?m.category:'—')}</span><span>الكمية: <b>${fmt(it.quantity)} ${esc(it.unit||m&&m.unit||'')}</b></span><span>سعر الوحدة: <b>${fmt(it.unit_price)} ر.س</b></span><span>الإجمالي: <b>${fmt(line)} ر.س</b></span></div>
+        </article>`;}).join('')}</div>
+        <div class="supplier-po-totals">قبل الضريبة: <b>${fmt(net)} ر.س</b><br>شامل الضريبة (15%): <b>${fmt(gross)} ر.س</b></div>
+      </section>`;
     }).join(''):`<div class="empty-state">لا توجد أوامر شراء غير ملغاة لهذا المورد ضمن النطاق المحدد.</div>`}
     <div class="modal-actions"><button type="button" class="btn ghost" onclick="closeModal()">إغلاق</button></div>
   `,true);
+}
+function printSupplierUsageOrders(encodedSupplierId){
+  let supplierId;
+  try{supplierId=decodeURIComponent(encodedSupplierId);}catch(_){return;}
+  const supplier=DB.suppliers.find(s=>s.id===supplierId);
+  if(!supplier)return;
+  const projSel=document.getElementById('supplierUsageProjFilter'),onlyId=projSel?projSel.value:'';
+  const catSel=document.getElementById('supplierUsageCatFilter'),cat=catSel?catSel.value:'';
+  const catIds=cat?new Set(DB.materials.filter(m=>m.category===cat).map(m=>m.id)):null;
+  const orders=DB.purchase_orders.filter(po=>po.supplier_id===supplierId&&po.status!=='ملغي'&&(!onlyId||po.project_id===onlyId))
+    .map(po=>({po,items:catIds?(po.items||[]).filter(it=>catIds.has(it.material_id)):(po.items||[])})).filter(x=>!catIds||x.items.length);
+  const netTotal=orders.reduce((sum,x)=>sum+poNetTotal(x.items),0),grossTotal=poGrossOf(netTotal);
+  document.getElementById('printArea').innerHTML=`<div class="po-doc"><h2>أوامر شراء المورد: ${esc(supplier.name||'مورد بلا اسم')}</h2>
+    <div class="po-doc-meta"><div><b>المشروع:</b> ${onlyId?esc((DB.projects.find(p=>p.id===onlyId)||{}).name||'—'):'كل المشاريع'}</div><div><b>القسم:</b> ${cat?esc(cat):'كل الأقسام'}</div><div><b>عدد الأوامر:</b> ${orders.length}</div></div>
+    ${orders.map(({po,items})=>`<div class="po-doc-sec">أمر ${esc(po.po_number||po.id||'—')} — ${esc(po.order_date||'—')} — ${esc(po.status||'—')}</div>
+      <table class="po-doc-table"><thead><tr><th>المادة</th><th>القسم</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>
+      ${items.map(it=>{const m=DB.materials.find(x=>x.id===it.material_id);return `<tr><td>${esc(m&&(m.name_ar||m.name)?(m.name_ar||m.name):'مادة غير مسجلة')}</td><td>${esc(m&&m.category?m.category:'—')}</td><td>${fmt(it.quantity)} ${esc(it.unit||m&&m.unit||'')}</td><td>${fmt(it.unit_price)}</td><td>${fmt((Number(it.quantity)||0)*(Number(it.unit_price)||0))}</td></tr>`;}).join('')}
+      </tbody></table><div class="po-doc-totals"><div class="row"><span>قبل الضريبة</span><b>${fmt(poNetTotal(items))} ر.س</b></div><div class="row grand"><span>شامل الضريبة</span><b>${fmt(poGrossOf(poNetTotal(items)))} ر.س</b></div></div>`).join('')}
+    <div class="po-doc-totals"><div class="row grand"><span>الإجمالي الكلي شامل الضريبة</span><b>${fmt(grossTotal)} ر.س</b></div></div></div>`;
+  enterPrintMode('printing-doc');window.print();
 }
 function clearSupplierUsageFilters(){
   ['supplierUsageProjFilter','supplierUsageCatFilter','supplierUsageStateFilter'].forEach(id=>{
