@@ -7757,8 +7757,8 @@ function renderSupplierUsageReport(){
     <table id="supplierUsageTable">
       <thead><tr><th>المورد</th><th>عدد المواد</th><th>سجلات الأسعار</th><th>الأقل سعراً في</th><th>أوامر الشراء</th><th>قيمة أوامر الشراء</th></tr></thead>
       <tbody>
-        ${rows.length? rows.map(r=>`<tr>
-          <td>${esc(r.s.name)}</td>
+        ${rows.length? rows.map(r=>`<tr class="supplier-usage-clickable" role="button" tabindex="0" title="اضغط لعرض أوامر الشراء" onclick="openSupplierUsageOrders('${encodeURIComponent(r.s.id).replace(/'/g,'%27')}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSupplierUsageOrders('${encodeURIComponent(r.s.id).replace(/'/g,'%27')}')}">
+          <td>${esc(r.s.name)} <span class="small-muted" aria-hidden="true">›</span></td>
           <td class="mono">${r.materials}</td>
           <td class="mono">${r.prices}</td>
           <td class="mono">${r.lowestCount} مادة</td>
@@ -7769,6 +7769,42 @@ function renderSupplierUsageReport(){
     </table>
     </div>
   `;
+}
+function openSupplierUsageOrders(encodedSupplierId){
+  let supplierId;
+  try{ supplierId=decodeURIComponent(encodedSupplierId); }catch(_){ return; }
+  const supplier=DB.suppliers.find(s=>s.id===supplierId);
+  if(!supplier) return;
+  const projSel=document.getElementById('supplierUsageProjFilter');
+  const onlyId=projSel?projSel.value:'';
+  const catSel=document.getElementById('supplierUsageCatFilter');
+  const cat=catSel?catSel.value:'';
+  const catIds=cat?new Set(DB.materials.filter(m=>m.category===cat).map(m=>m.id)):null;
+  const orders=DB.purchase_orders.filter(po=>po.supplier_id===supplierId&&po.status!=='ملغي'&&(!onlyId||po.project_id===onlyId))
+    .map(po=>({po,items:catIds?(po.items||[]).filter(it=>catIds.has(it.material_id)):(po.items||[])}))
+    .filter(x=>!catIds||x.items.length)
+    .sort((a,b)=>String(b.po.order_date||'').localeCompare(String(a.po.order_date||'')));
+  const projectName=onlyId?(DB.projects.find(p=>p.id===onlyId)||{}).name||'':'';
+  const total=orders.reduce((sum,x)=>sum+poGrossOf(poNetTotal(x.items)),0);
+  openModal(`
+    <h3>أوامر شراء المورد: ${esc(supplier.name||'مورد بلا اسم')}</h3>
+    <div class="small-muted" style="margin-bottom:10px;">المشروع: ${onlyId?esc(projectName):'كل المشاريع'} | القسم: ${cat?esc(cat):'كل الأقسام'} | الأوامر غير الملغاة فقط</div>
+    <div class="small-muted" style="margin-bottom:10px;">عدد الأوامر: ${orders.length} | إجمالي قيمة البنود المعروضة شامل الضريبة: <b>${fmt(total)} ر.س</b></div>
+    ${orders.length?orders.map(({po,items})=>{
+      const net=poNetTotal(items), gross=poGrossOf(net);
+      const project=(DB.projects.find(p=>p.id===po.project_id)||{}).name||'—';
+      const orderNo=po.po_number||po.id||'—';
+      const date=po.order_date||'—';
+      return `<div class="card" style="margin:10px 0;padding:12px;">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><b>أمر ${esc(orderNo)}</b><span>${esc(date)}</span><span>${esc(po.status||'—')}</span><span>${esc(project)}</span></div>
+        <div class="table-scroll"><table><thead><tr><th>المادة</th><th>القسم</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>
+          ${items.map(it=>{const m=DB.materials.find(x=>x.id===it.material_id);return `<tr><td>${esc(m?m.name:'مادة غير مسجلة')}</td><td>${esc(m&&m.category?m.category:'—')}</td><td class="mono">${fmt(it.quantity)}</td><td class="mono">${fmt(it.unit_price)}</td><td class="mono">${fmt((Number(it.quantity)||0)*(Number(it.unit_price)||0))}</td></tr>`;}).join('')}
+        </tbody></table></div>
+        <div style="text-align:left;margin-top:8px;">قيمة البنود قبل الضريبة: <b>${fmt(net)} ر.س</b> | شامل الضريبة (15%): <b>${fmt(gross)} ر.س</b></div>
+      </div>`;
+    }).join(''):`<div class="empty-state">لا توجد أوامر شراء غير ملغاة لهذا المورد ضمن النطاق المحدد.</div>`}
+    <div class="modal-actions"><button type="button" class="btn ghost" onclick="closeModal()">إغلاق</button></div>
+  `,true);
 }
 function clearSupplierUsageFilters(){
   ['supplierUsageProjFilter','supplierUsageCatFilter','supplierUsageStateFilter'].forEach(id=>{
