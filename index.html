@@ -910,7 +910,6 @@ select#activeProjectSelect option{background:#33291F;color:#F3ECDD;text-align:ce
        is what has to fit them */
     white-space:normal;
   }
-  tr{page-break-inside:avoid;break-inside:avoid;}
   #reportLetterhead{display:flex !important;align-items:center;justify-content:space-between;border-bottom:2px solid #8F3D22;padding-bottom:10px;margin-bottom:16px;}
   #reportLetterhead .plh-logo img{height:60px;width:auto;border-radius:8px;object-fit:cover;}
   #reportLetterhead .plh-company{display:block;font-weight:800;font-size:18px;color:#8F3D22;font-family:'Cairo',sans-serif;}
@@ -938,12 +937,8 @@ select#activeProjectSelect option{background:#33291F;color:#F3ECDD;text-align:ce
      next — keep the first content block with it; small boxes stay whole */
   .po-doc-sec{break-after:avoid;page-break-after:avoid;}
   .po-doc-totals,.po-doc-sign{break-inside:avoid;page-break-inside:avoid;}
-  body.printing-doc .supplier-print-order{break-inside:avoid;page-break-inside:avoid;}
   body.printing-doc .supplier-print-table{width:100%;table-layout:fixed;border-collapse:collapse;}
   body.printing-doc .supplier-print-table thead{display:table-header-group;}
-  body.printing-doc .supplier-print-table tr,
-  body.printing-doc .supplier-print-table th,
-  body.printing-doc .supplier-print-table td{break-inside:avoid !important;page-break-inside:avoid !important;-webkit-column-break-inside:avoid;}
   body.printing-doc .supplier-print-order-title{break-after:avoid;page-break-after:avoid;}
 }
 
