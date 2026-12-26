@@ -5489,17 +5489,13 @@ function printPayment(payId){
     }
   }
 
-  // قسم التفاصيل يُخفى لما يكون مكرر حرفياً مع صف الجدول المميّز
-  // (مستخلص دفعة مربوط بالجدول ومن غير خصومات)؛ ويظهر لما يضيف معلومة.
-  const hasDed = (N(p.advance_ded)+N(p.retention_ded)+Math.abs(N(p.manual_ded))+inlineRelRet(p))>0;
-  const showTot = !(isWork && p.schedule_id && !hasDed);
   const detailMeta = p.completion_pct!=null ? `<div><b>نسبة الإنجاز:</b> ${fmt(p.completion_pct)}%</div>` : '';
-  const detailSec = (detailMeta || body || showTot) ? `
+  const detailSec = `
       <div class="po-doc-sec">تفاصيل المستخلص</div>
       ${detailMeta?`<div class="po-doc-meta" style="margin:0 0 8px;">${detailMeta}</div>`:''}
       ${body}
-      ${showTot?`<div class="po-doc-totals">${tot.join('')}</div>`:''}
-  ` : '';
+      <div class="po-doc-totals">${tot.join('')}</div>
+  `;
 
   document.getElementById('printArea').innerHTML = `
     <div class="po-doc">
