@@ -7830,7 +7830,13 @@ function printSupplierUsageOrders(encodedSupplierId){
   const orders=DB.purchase_orders.filter(po=>po.supplier_id===supplierId&&po.status!=='ملغي'&&(!onlyId||po.project_id===onlyId))
     .map(po=>({po,items:catIds?(po.items||[]).filter(it=>catIds.has(it.material_id)):(po.items||[])})).filter(x=>!catIds||x.items.length);
   const netTotal=orders.reduce((sum,x)=>sum+poNetTotal(x.items),0),grossTotal=poGrossOf(netTotal);
-  document.getElementById('printArea').innerHTML=`<div class="po-doc"><h2>أوامر شراء المورد: ${esc(supplier.name||'مورد بلا اسم')}</h2>
+  const logoSrc=(document.getElementById('companyLogo')||{}).src||'';
+  document.getElementById('printArea').innerHTML=`<div class="po-doc">
+    <div class="po-doc-head"><div style="display:flex;align-items:center;gap:12px;">
+      ${logoSrc?`<img src="${esc(logoSrc)}" alt="شعار الشركة" style="height:58px;width:auto;border-radius:8px;object-fit:cover;">`:''}
+      <div><div class="po-doc-company">شركة صريم العقارية</div><div class="small-muted">Sareem Real Estate Company</div></div>
+    </div><div class="po-doc-title"><div>أوامر شراء المورد</div><div>${esc(supplier.name||'مورد بلا اسم')}</div></div></div>
+    <div class="divider"></div>
     <div class="po-doc-meta"><div><b>المشروع:</b> ${onlyId?esc((DB.projects.find(p=>p.id===onlyId)||{}).name||'—'):'كل المشاريع'}</div><div><b>القسم:</b> ${cat?esc(cat):'كل الأقسام'}</div><div><b>عدد الأوامر:</b> ${orders.length}</div></div>
     ${orders.map(({po,items})=>`<div class="po-doc-sec">أمر ${esc(po.po_number||po.id||'—')} — ${esc(po.order_date||'—')} — ${esc(po.status||'—')}</div>
       <table class="po-doc-table"><thead><tr><th>المادة</th><th>القسم</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>
