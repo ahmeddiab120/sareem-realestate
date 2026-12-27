@@ -1008,6 +1008,7 @@ select#activeProjectSelect option{background:#33291F;color:#F3ECDD;text-align:ce
 .supplier-po-close:hover{background:rgba(143,61,34,.1);}
 .supplier-po-head{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-bottom:10px;line-height:1.6;}
 .supplier-po-status{padding:2px 8px;border-radius:999px;background:rgba(143,61,34,.1);}
+.supplier-po-order-total{font-weight:800;color:var(--brick-dark);white-space:nowrap;padding:3px 8px;border-radius:8px;background:rgba(234,223,196,.55);}
 .supplier-po-line{padding:10px 0;border-top:1px solid var(--glass-border);}
 .supplier-po-material{font-weight:800;color:var(--brick-dark);font-size:15px;overflow-wrap:anywhere;margin-bottom:6px;}
 .supplier-po-line-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px;font-size:13px;line-height:1.6;}
@@ -7819,7 +7820,7 @@ function openSupplierUsageOrders(encodedSupplierId){
       const orderNo=po.po_number||po.id||'—';
       const date=po.order_date||'—';
       return `<details class="supplier-po-card">
-        <summary class="supplier-po-head"><b>أمر ${esc(orderNo)}</b><span>${esc(date)}</span><span class="supplier-po-status">${esc(po.status||'—')}</span><span>${esc(project)}</span><span class="supplier-po-toggle" aria-hidden="true"></span></summary>
+        <summary class="supplier-po-head"><b>أمر ${esc(orderNo)}</b><span>${esc(date)}</span><span class="supplier-po-status">${esc(po.status||'—')}</span><span>${esc(project)}</span><span class="supplier-po-order-total">إجمالي الأمر: ${fmt(gross)} ر.س</span><span class="supplier-po-toggle" aria-hidden="true"></span></summary>
         <div class="supplier-po-content"><div class="supplier-po-lines">${items.map(it=>{const m=DB.materials.find(x=>x.id===it.material_id);const line=(Number(it.quantity)||0)*(Number(it.unit_price)||0);return `<article class="supplier-po-line">
           <div class="supplier-po-material">${esc(m&&(m.name_ar||m.name)?(m.name_ar||m.name):'مادة غير مسجلة')}</div>
           <div class="supplier-po-line-meta"><span>القسم: ${esc(m&&m.category?m.category:'—')}</span><span>الكمية: <b>${fmt(it.quantity)} ${esc(it.unit||m&&m.unit||'')}</b></span><span>سعر الوحدة: <b>${fmt(it.unit_price)} ر.س</b></span><span>الإجمالي: <b>${fmt(line)} ر.س</b></span></div>
