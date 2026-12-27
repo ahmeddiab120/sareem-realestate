@@ -997,6 +997,15 @@ select#activeProjectSelect option{background:#33291F;color:#F3ECDD;text-align:ce
 .po-doc-totals .row.grand{font-weight:800;font-size:15px;border-top:1px solid #999;margin-top:6px;padding-top:8px;}
 .supplier-po-summary{padding:10px 12px;margin-bottom:10px;border-radius:12px;background:rgba(234,223,196,.5);line-height:1.9;}
 .supplier-po-card{margin:10px 0;padding:12px;border:1px solid var(--glass-border);border-radius:14px;background:rgba(255,255,255,.45);}
+.supplier-po-card>summary{list-style:none;cursor:pointer;}
+.supplier-po-card>summary::-webkit-details-marker{display:none;}
+.supplier-po-card>summary:focus-visible{outline:2px solid var(--brick);outline-offset:3px;border-radius:8px;}
+.supplier-po-toggle{margin-inline-start:auto;font-size:18px;font-weight:800;color:var(--brick-dark);}
+.supplier-po-card[open] .supplier-po-toggle::before{content:'−';}
+.supplier-po-card:not([open]) .supplier-po-toggle::before{content:'+';}
+.supplier-po-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
+.supplier-po-close{flex:0 0 auto;width:38px;height:38px;border:1px solid var(--glass-border);border-radius:50%;background:rgba(255,255,255,.65);color:var(--brick-dark);font-size:24px;line-height:1;cursor:pointer;}
+.supplier-po-close:hover{background:rgba(143,61,34,.1);}
 .supplier-po-head{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-bottom:10px;line-height:1.6;}
 .supplier-po-status{padding:2px 8px;border-radius:999px;background:rgba(143,61,34,.1);}
 .supplier-po-line{padding:10px 0;border-top:1px solid var(--glass-border);}
@@ -7801,7 +7810,7 @@ function openSupplierUsageOrders(encodedSupplierId){
   const projectName=onlyId?(DB.projects.find(p=>p.id===onlyId)||{}).name||'':'';
   const total=orders.reduce((sum,x)=>sum+poGrossOf(poNetTotal(x.items)),0);
   openModal(`
-    <h3 style="margin-top:0;">أوامر شراء المورد: ${esc(supplier.name||'مورد بلا اسم')}</h3>
+    <div class="supplier-po-dialog-head"><h3 style="margin-top:0;">أوامر شراء المورد: ${esc(supplier.name||'مورد بلا اسم')}</h3><button type="button" class="supplier-po-close" onclick="closeModal()" aria-label="إغلاق النافذة" title="إغلاق">×</button></div>
     <div class="small-muted" style="margin-bottom:10px;line-height:1.8;">المشروع: ${onlyId?esc(projectName):'كل المشاريع'} | القسم: ${cat?esc(cat):'كل الأقسام'} | الأوامر غير الملغاة فقط</div>
     <div class="supplier-po-summary">عدد الأوامر: ${orders.length}<br>إجمالي قيمة البنود المعروضة شامل الضريبة: <b>${fmt(total)} ر.س</b></div>
     ${orders.length?orders.map(({po,items})=>{
@@ -7809,14 +7818,14 @@ function openSupplierUsageOrders(encodedSupplierId){
       const project=(DB.projects.find(p=>p.id===po.project_id)||{}).name||'—';
       const orderNo=po.po_number||po.id||'—';
       const date=po.order_date||'—';
-      return `<section class="supplier-po-card">
-        <div class="supplier-po-head"><b>أمر ${esc(orderNo)}</b><span>${esc(date)}</span><span class="supplier-po-status">${esc(po.status||'—')}</span><span>${esc(project)}</span></div>
-        <div class="supplier-po-lines">${items.map(it=>{const m=DB.materials.find(x=>x.id===it.material_id);const line=(Number(it.quantity)||0)*(Number(it.unit_price)||0);return `<article class="supplier-po-line">
+      return `<details class="supplier-po-card">
+        <summary class="supplier-po-head"><b>أمر ${esc(orderNo)}</b><span>${esc(date)}</span><span class="supplier-po-status">${esc(po.status||'—')}</span><span>${esc(project)}</span><span class="supplier-po-toggle" aria-hidden="true"></span></summary>
+        <div class="supplier-po-content"><div class="supplier-po-lines">${items.map(it=>{const m=DB.materials.find(x=>x.id===it.material_id);const line=(Number(it.quantity)||0)*(Number(it.unit_price)||0);return `<article class="supplier-po-line">
           <div class="supplier-po-material">${esc(m&&(m.name_ar||m.name)?(m.name_ar||m.name):'مادة غير مسجلة')}</div>
           <div class="supplier-po-line-meta"><span>القسم: ${esc(m&&m.category?m.category:'—')}</span><span>الكمية: <b>${fmt(it.quantity)} ${esc(it.unit||m&&m.unit||'')}</b></span><span>سعر الوحدة: <b>${fmt(it.unit_price)} ر.س</b></span><span>الإجمالي: <b>${fmt(line)} ر.س</b></span></div>
         </article>`;}).join('')}</div>
-        <div class="supplier-po-totals">قبل الضريبة: <b>${fmt(net)} ر.س</b><br>شامل الضريبة (15%): <b>${fmt(gross)} ر.س</b></div>
-      </section>`;
+        <div class="supplier-po-totals">قبل الضريبة: <b>${fmt(net)} ر.س</b><br>شامل الضريبة (15%): <b>${fmt(gross)} ر.س</b></div></div>
+      </details>`;
     }).join(''):`<div class="empty-state">لا توجد أوامر شراء غير ملغاة لهذا المورد ضمن النطاق المحدد.</div>`}
     <div class="modal-actions"><button type="button" class="btn ghost" onclick="closeModal()">إغلاق</button></div>
   `,true);
