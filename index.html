@@ -9293,6 +9293,7 @@ function auditTime(ts){
 }
 function auditVal(field, val){
   if(val===null || val===undefined || val==='') return '<span class="small-muted">فارغ</span>';
+  if(typeof val==='object') return `<code dir="auto" style="white-space:pre-wrap;overflow-wrap:anywhere;">${esc(JSON.stringify(val, null, 2))}</code>`;
   if(field==='material_id'){ const m = DB.materials.find(x=>x.id===val); return esc(m? m.name_ar : 'سجل محذوف'); }
   if(field==='supplier_id' || field==='selected_supplier_id'){ const s = DB.suppliers.find(x=>x.id===val); return esc(s? s.name : 'سجل محذوف'); }
   if(field==='project_id'){ const pr = DB.projects.find(x=>x.id===val); return esc(pr? pr.name : 'سجل محذوف'); }
@@ -9301,7 +9302,7 @@ function auditVal(field, val){
   if(AUDIT_NUMERIC_FIELDS.includes(field)) return `<span class="mono">${fmt(val)}</span>`;
   return esc(String(val));
 }
-function auditChanges(row){
+function auditChanges(row, idx){
   const ch = row.changes || {};
   const keys = Object.keys(ch);
   if(!keys.length) return `<span class="small-muted">${esc(AUDIT_ACTION_LABELS[row.action]||row.action||'')}</span>`;
@@ -9313,7 +9314,33 @@ function auditChanges(row){
     return `<div><b>${label}:</b> ${auditVal(k, c.from)} ← ${auditVal(k, c.to)}</div>`;
   };
   return keys.slice(0,6).map(one).join('')
-    + (keys.length>6 ? `<div class="small-muted">و ${keys.length-6} تغييرات أخرى</div>` : '');
+    + (keys.length>6 ? `<button type="button" class="btn sm ghost" style="margin-top:5px;" onclick="openAuditChanges(${idx})">عرض كل التغييرات (${keys.length})</button>` : '');
+}
+function openAuditChanges(idx){
+  const row = AUDIT_ROWS[idx];
+  if(!row) return;
+  const changes = row.changes || {};
+  const keys = Object.keys(changes);
+  if(!keys.length){ toast('لا توجد تفاصيل تغييرات مسجلة لهذا السجل'); return; }
+  const action = row.action;
+  const rows = keys.map(k=>{
+    const c = changes[k] || {};
+    const label = esc(AUDIT_FIELD_LABELS[k] || k);
+    const before = action==='insert' ? '—' : auditVal(k, c.from);
+    const after = action==='delete' ? '—' : auditVal(k, c.to);
+    return `<tr><td><b>${label}</b></td><td>${before}</td><td>${after}</td></tr>`;
+  }).join('');
+  openModal(`
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
+      <div><h3>تفاصيل التغييرات</h3><div class="modal-sub">${esc(row.item_label||'—')} — ${esc(AUDIT_ACTION_LABELS[action]||action||'')} — ${keys.length} تغيير مسجل</div></div>
+      <button type="button" class="btn sm ghost" onclick="closeModal()" aria-label="إغلاق">× إغلاق</button>
+    </div>
+    <div class="table-scroll" style="max-height:65vh;overflow:auto;"><table>
+      <thead><tr><th>الحقل</th><th>قبل</th><th>بعد</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <div class="modal-sub" style="margin:12px 0 0;">تُعرض القيم المسجلة في سجل التدقيق فقط. الشرطة (—) تعني أن العملية لا تحتوي قيمة في هذا الجانب.</div>
+  `, true);
 }
 function setAuditFilter(key, val){
   AUDIT_FILTERS[key] = val;
@@ -9485,7 +9512,7 @@ function renderAuditTable(){
             <td><span class="badge-cat">${esc(AUDIT_TABLE_LABELS[r.table_name]||r.table_name||'')}</span></td>
             <td>${esc(AUDIT_ACTION_LABELS[r.action]||r.action||'')}</td>
             <td>${esc(r.item_label||'—')}</td>
-            <td>${auditChanges(r)}</td>
+            <td>${auditChanges(r, idx)}</td>
             <td>${pr? esc(pr.name) : '—'}</td>
             <td style="white-space:nowrap;">${canRestoreAudit(r)?`<button type="button" class="btn sm secondary" onclick="restoreAuditEntry(${idx})">استرجاع</button>`:'—'}</td>
           </tr>`;
