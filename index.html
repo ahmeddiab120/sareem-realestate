@@ -6133,8 +6133,6 @@ function openUnitForm(projectId, unitId){
   const canEdit = can('edit_projects');
   const dis = canEdit ? '' : 'disabled';
   const proj = DB.projects.find(p=>p.id===projectId);
-  let diffTxt = '';
-  if(u){ const d = (Number(u.sale)||0) - (Number(u.price)||0); diffTxt = d===0 ? 'بدون تغيير' : (d<0 ? `خصم ${fmt(-d)} ر.س` : `زيادة ${fmt(d)} ر.س`); }
   const compCardsHtml = ((u && Array.isArray(u.components)) ? u.components : [])
     .map(c=>unitCompCardHTML(c&&c.name, Number(c&&c.qty)||1, canEdit)).join('');
   const otherUnits = DB.units
@@ -6142,7 +6140,7 @@ function openUnitForm(projectId, unitId){
     .sort((a,b)=> String(a.floor||'').localeCompare(String(b.floor||''),'ar') || String(a.code||'').localeCompare(String(b.code||''),'ar'));
   openModal(`
     <h3>${u ? 'الوحدة ' + esc(u.code) : 'إضافة وحدة'}</h3>
-    ${u ? `<div class="modal-sub">المشروع: ${esc(proj?proj.name:'')} · الحالة: ${esc((UNIT_STATUS[u.status]||UNIT_STATUS.av).label)} · الفرق عن السعر الأصلي: ${diffTxt}</div>` : `<div class="modal-sub">المشروع: ${esc(proj?proj.name:'')}</div>`}
+    ${u ? `<div class="modal-sub">المشروع: ${esc(proj?proj.name:'')} · الحالة: ${esc((UNIT_STATUS[u.status]||UNIT_STATUS.av).label)}</div>` : `<div class="modal-sub">المشروع: ${esc(proj?proj.name:'')}</div>`}
     <div class="uf-tabs">
       <button type="button" class="uf-tab active" id="ufTabMain" onclick="unitFormTab('main')">بيانات الوحدة</button>
       <button type="button" class="uf-tab" id="ufTabComp" onclick="unitFormTab('comp')">مكونات الوحدة<span class="uf-count" id="ufCompCount">0</span></button>
@@ -6159,7 +6157,6 @@ function openUnitForm(projectId, unitId){
         <option value="1" ${u&&u.delivered?'selected':''}>نعم</option>
       </select></div>
       <div class="field"><label>المساحة (م²)</label><input id="u_area" type="number" min="0" step="any" value="${esc(u&&u.area!=null?u.area:'')}" ${dis} oninput="unitRemainderPreview()"></div>
-      <div class="field"><label>السعر مع العمولة (ر.س)</label><input id="u_price" type="number" min="0" step="any" value="${esc(u&&u.price!=null?u.price:'')}" ${dis}></div>
       <div class="field"><label>سعر البيع (ر.س)</label><input id="u_sale" type="number" min="0" step="any" value="${esc(u&&u.sale!=null?u.sale:'')}" ${dis} oninput="unitRemainderPreview()"></div>
       <div class="field"><label>المُستلم (ر.س)</label><input id="u_paid" type="number" min="0" step="any" value="${esc(u&&u.paid!=null?u.paid:'')}" ${dis} oninput="unitRemainderPreview()"></div>
       <div class="field full"><label>المشتري</label><input id="u_buyer" value="${esc(u?u.buyer||'':'')}" ${dis} placeholder="لم يُباع بعد"></div>
@@ -6193,11 +6190,12 @@ async function saveUnitRow(projectId, unitId){
   const code = document.getElementById('u_code').value.trim();
   if(!code){ fail('أدخل كود الوحدة'); return; }
   const area = Number(document.getElementById('u_area').value)||0;
-  const price = Number(document.getElementById('u_price').value)||0;
   const sale = Number(document.getElementById('u_sale').value)||0;
   const paid = Number(document.getElementById('u_paid').value)||0;
+  const prev = unitId ? DB.units.find(x=>x.id===unitId) : null;
+  const price = Number(prev && prev.price)||0;
   if(!(area>0)){ fail('المساحة يجب أن تكون أكبر من صفر'); return; }
-  if(price<0 || sale<0 || paid<0){ fail('الأسعار يجب ألا تكون سالبة'); return; }
+  if(sale<0 || paid<0){ fail('الأسعار يجب ألا تكون سالبة'); return; }
   const status = document.getElementById('u_status').value;
   const delivered = document.getElementById('u_delivered').value === '1';
   const buyer = document.getElementById('u_buyer').value.trim();
@@ -6211,7 +6209,6 @@ async function saveUnitRow(projectId, unitId){
   const components = collectUnitComponents();
   if(components===null){ unitFormTab('comp'); return; }
   // a unit keeps the place the user dragged it to, unless it moved to another floor
-  const prev = unitId ? DB.units.find(x=>x.id===unitId) : null;
   const floorMoved = !prev || unitFloorOf(prev)!==floor;
   const sort = floorMoved ? nextFloorSort(projectId, floor, unitId) : (Number(prev.sort)||0);
   const rooms = Number((components.find(c=>c.name==='غرفة نوم')||{}).qty)||0;
